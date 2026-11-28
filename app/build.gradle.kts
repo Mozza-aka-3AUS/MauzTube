@@ -25,8 +25,8 @@ android {
         applicationId = "com.mauztube"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.1.2"
+        versionCode = 14
+        versionName = "1.1.3"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -96,6 +96,7 @@ ksp {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     implementation(libs.androidx.core.ktx)

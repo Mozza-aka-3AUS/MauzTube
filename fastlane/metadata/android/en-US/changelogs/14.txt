@@ -1,0 +1,1 @@
+Resume points are synced with your Google account: a video started in the official YouTube app or on another device resumes where you left it, and MauzTube sends its position to the account every 30 seconds and when you pause.

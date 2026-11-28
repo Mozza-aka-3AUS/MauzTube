@@ -7,6 +7,7 @@ import com.mauztube.data.innertube.InnerTubeParser
 import com.mauztube.data.model.Paged
 import com.mauztube.data.model.VideoItem
 import com.mauztube.data.prefs.SettingsRepository
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -97,6 +98,27 @@ class RecommendationRepository @Inject constructor(
 
     suspend fun related(videoId: String): List<VideoItem> = relatedAndRating(videoId).first
 
+    /**
+     * Prepara il punto di ripresa salvato nell'account per [videoId] (poi letto con
+     * [com.mauztube.data.innertube.AccountResume.positionMs]). Se il video non è già comparso
+     * in una lista dell'account, si legge
+     * la prima pagina della cronologia (al massimo una volta al minuto): lì ci sono i video
+     * iniziati di recente, anche su altri dispositivi o nell'app di YouTube.
+     */
+    suspend fun loadAccountResume(videoId: String) {
+        if (!com.mauztube.data.innertube.AccountResume.known(videoId)) refreshHistoryResume()
+    }
+
+    private val historyLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var historyReadAt = 0L
+
+    private suspend fun refreshHistoryResume() = historyLock.withLock {
+        if (System.currentTimeMillis() - historyReadAt < HISTORY_TTL_MS) return@withLock
+        runCatching { InnerTubeParser.parse(innerTube.browse(browseId = "FEhistory"), aggressiveShorts = false) }
+            .onSuccess { historyReadAt = System.currentTimeMillis() }
+            .onFailure { Log.w(TAG, "Lettura della cronologia dell'account fallita", it) }
+    }
+
     suspend fun rate(videoId: String, rating: Int) = innerTube.rate(
         videoId,
         when (rating) { 1 -> "like/like"; -1 -> "like/dislike"; else -> "like/removelike" },
@@ -124,10 +146,13 @@ class RecommendationRepository @Inject constructor(
         private var playbackUrl: String? = null
         private var watchtimeUrl: String? = null
         private var started = false
+        /** Fine dell'ultimo tratto inviato: ogni ping dichiara solo il tratto nuovo. */
+        private var lastEt = 0.0
 
         suspend fun reportStart(positionSec: Double) {
             if (started) return
             started = true
+            lastEt = positionSec
             runCatching {
                 val tracking = innerTube.player(videoId)["playbackTracking"]?.jsonObject ?: return
                 playbackUrl = tracking.baseUrl("videostatsPlaybackUrl")
@@ -136,20 +161,29 @@ class RecommendationRepository @Inject constructor(
             }.onFailure { Log.w(TAG, "Impossibile registrare la visualizzazione", it) }
         }
 
+        /**
+         * Invia la posizione attuale all'account: YouTube la usa come punto di ripresa (anche
+         * nell'app ufficiale e su altri dispositivi).
+         */
         suspend fun reportProgress(positionSec: Double) {
             val url = watchtimeUrl ?: return
-            runCatching { innerTube.authenticatedGet(withParams(url, positionSec, final = true)) }
+            val st = lastEt.coerceAtMost(positionSec)
+            runCatching { innerTube.authenticatedGet(withParams(url, positionSec, final = true, st = st)) }
+                .onSuccess {
+                    lastEt = positionSec
+                    com.mauztube.data.innertube.AccountResume.record(videoId, positionSec.toLong(), null)
+                }
                 .onFailure { Log.w(TAG, "Ping watchtime fallito", it) }
         }
 
-        private fun withParams(base: String, positionSec: Double, final: Boolean): String {
+        private fun withParams(base: String, positionSec: Double, final: Boolean, st: Double = 0.0): String {
             val pos = "%.3f".format(java.util.Locale.ROOT, positionSec)
             val b = base.toHttpUrlOrNull()?.newBuilder() ?: return base
             b.setQueryParameter("ver", "2")
                 .setQueryParameter("cpn", cpn)
                 .setQueryParameter("cmt", pos)
                 .setQueryParameter("el", "detailpage")
-            if (final) b.setQueryParameter("st", "0").setQueryParameter("et", pos)
+            if (final) b.setQueryParameter("st", "%.3f".format(java.util.Locale.ROOT, st)).setQueryParameter("et", pos)
             return b.build().toString()
         }
 
@@ -159,6 +193,7 @@ class RecommendationRepository @Inject constructor(
 
     private companion object {
         const val TAG = "RecommendationRepo"
+        const val HISTORY_TTL_MS = 60_000L
         const val CPN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     }
 }

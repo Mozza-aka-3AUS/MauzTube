@@ -1,0 +1,1 @@
+Punto di ripresa sincronizzato con l'account Google: un video iniziato nell'app ufficiale di YouTube o su un altro dispositivo riparte da dove eri arrivato, e MauzTube invia la propria posizione all'account ogni 30 secondi e quando metti in pausa.

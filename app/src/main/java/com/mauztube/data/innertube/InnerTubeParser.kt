@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 data class FeedPage(val videos: List<VideoItem>, val continuation: String?)
 
@@ -164,6 +165,12 @@ object InnerTubeParser {
         val avatar = meta?.obj("image")?.findAll("avatarViewModel")?.firstOrNull()
             ?.obj("image")?.arr("sources")
         val stats = rowTexts.getOrNull(1).orEmpty()
+        // Punto di ripresa salvato nell'account (secondi nel link e barra rossa sulla copertina).
+        AccountResume.record(
+            id,
+            seconds = o.findAll("watchEndpoint").firstNotNullOfOrNull { it.long("startTimeSeconds") },
+            percent = o.findAll("thumbnailOverlayProgressBarViewModel").firstNotNullOfOrNull { it.int("startPercent") },
+        )
         return VideoItem(
             id = id,
             url = "https://www.youtube.com/watch?v=$id",
@@ -190,6 +197,11 @@ object InnerTubeParser {
         val ownerRun = owner?.arr("runs")?.firstOrNull() as? JsonObject
         val lengthText = o.obj("lengthText")?.text()
         val isLive = o.toString().let { it.contains("BADGE_STYLE_TYPE_LIVE_NOW") || it.contains("\"style\":\"LIVE\"") }
+        AccountResume.record(
+            id,
+            seconds = o.obj("navigationEndpoint")?.obj("watchEndpoint")?.long("startTimeSeconds"),
+            percent = o.findAll("thumbnailOverlayResumePlaybackRenderer").firstNotNullOfOrNull { it.int("percentDurationWatched") },
+        )
         return VideoItem(
             id = id,
             url = "https://www.youtube.com/watch?v=$id",
@@ -228,6 +240,7 @@ object InnerTubeParser {
 
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
     private fun JsonObject.obj(key: String) = this[key] as? JsonObject
     private fun JsonObject.arr(key: String) = this[key] as? JsonArray
 

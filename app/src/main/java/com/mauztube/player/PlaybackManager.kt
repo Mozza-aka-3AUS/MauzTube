@@ -284,7 +284,11 @@ class PlaybackManager @Inject constructor(
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
-            if (!isPlaying && player.playbackState != Player.STATE_ENDED) savePosition()
+            if (!isPlaying && player.playbackState != Player.STATE_ENDED) {
+                savePosition()
+                // In pausa la posizione va subito all'account (si può riprendere altrove).
+                if (player.playbackState == Player.STATE_READY) reportWatchProgress()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -607,6 +611,11 @@ class PlaybackManager @Inject constructor(
             // a partire) e l'estrazione completa (già pronta se il video era precaricato).
             val hub = if (!forceRefresh) com.mauztube.data.extractor.EarlyPlayerHub.register(videoId) else null
             val full = repo.videoDetailsAsync(videoId, forceRefresh)
+            // Punto di ripresa dell'account (video iniziato altrove): letto mentre si estrae il video.
+            val accountResume = if (account.loggedIn.value && resumeOverrideMs == null &&
+                (settings.resumeEnabled || forceResume)
+            ) async { kotlinx.coroutines.withTimeoutOrNull(ACCOUNT_RESUME_WAIT_MS) { recommendations.loadAccountResume(videoId) } }
+            else null
             var startedEarly = false
             val extracted = try {
                 if (hub == null || full.isCompleted) full.await()
@@ -638,7 +647,13 @@ class PlaybackManager @Inject constructor(
 
             // RIPRESA: la posizione va impostata prima di prepare().
             val resumeMs = resumeOverrideMs
-                ?: if ((settings.resumeEnabled || forceResume) && !d.isLive) playback.resumePositionMs(videoId) else 0L
+                ?: if ((settings.resumeEnabled || forceResume) && !d.isLive) {
+                    val local = playback.resumePositionMs(videoId)
+                    // Al più un attimo di attesa: di solito la cronologia arriva prima del video.
+                    kotlinx.coroutines.withTimeoutOrNull(ACCOUNT_RESUME_WAIT_MS) { accountResume?.await() }
+                    chooseResume(local, com.mauztube.data.innertube.AccountResume.positionMs(videoId, d.durationSeconds * 1000), d.durationSeconds * 1000)
+                } else 0L
+            accountResume?.cancel()
             resumeOverrideMs = null
 
             val built = try {
@@ -788,6 +803,8 @@ class PlaybackManager @Inject constructor(
                 prefetched = true
                 repo.prefetch((details?.related ?: emptyList()).map { it.id }, max = 2)
             }
+            // Posizione all'account ogni 30 s: si può passare a un altro dispositivo in qualsiasi momento.
+            if (watchSession != null && playedMs % PROGRESS_PING_MS == 0L) reportWatchProgress()
             if (playedMs >= 10_000 && watchSession == null &&
                 settings.reportWatchHistory && account.loggedIn.value
             ) {
@@ -855,6 +872,17 @@ class PlaybackManager @Inject constructor(
         }
     }
 
+    /**
+     * Posizione del telefono o dell'account? MauzTube invia all'account la propria posizione,
+     * quindi se le due differiscono di poco vale quella del telefono (più precisa); se sono
+     * lontane il video è stato guardato altrove dopo l'ultima volta e vale quella dell'account.
+     */
+    private fun chooseResume(localMs: Long, accountMs: Long?, durationMs: Long): Long {
+        if (accountMs == null) return localMs
+        val tolerance = maxOf(15_000L, durationMs * 2 / 100)
+        return if (kotlin.math.abs(accountMs - localMs) <= tolerance) localMs else accountMs
+    }
+
     private fun reportWatchProgress() {
         val session = watchSession ?: return
         val pos = player.currentPosition / 1000.0
@@ -865,7 +893,13 @@ class PlaybackManager @Inject constructor(
         _nowPlaying.update { it?.copy(state = state) }
     }
 
-    private companion object { const val TAG = "PlaybackManager" }
+    private companion object {
+        const val TAG = "PlaybackManager"
+        /** Attesa massima per il punto di ripresa dell'account. */
+        const val ACCOUNT_RESUME_WAIT_MS = 2_500L
+        /** Ogni quanto inviare la posizione all'account durante la visione. */
+        const val PROGRESS_PING_MS = 30_000L
+    }
 
     /** Il video corrente come elemento di lista (per valutazioni, playlist, ecc.). */
     fun currentItem(): VideoItem? = details?.toItem() ?: _nowPlaying.value?.preview
