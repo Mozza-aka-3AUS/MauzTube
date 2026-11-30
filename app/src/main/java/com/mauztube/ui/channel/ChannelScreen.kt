@@ -75,8 +75,23 @@ class ChannelViewModel @Inject constructor(
     val videos = PagedListController<VideoItem>(viewModelScope) {
         val details = repo.channel(url)
         _header.value = details
-        Paged(details.videos.items, details.videos.loadNext)
+        withChannelInfo(details.videos, details)
     }
+
+    /**
+     * Nella tab "Video" di un canale YouTube non ripete avatar (e a volte nome) del canale per
+     * ogni video: si usano quelli dell'intestazione, anche per le pagine successive.
+     */
+    private fun withChannelInfo(page: Paged<VideoItem>, ch: ChannelDetails): Paged<VideoItem> = Paged(
+        page.items.map { v ->
+            v.copy(
+                uploaderAvatarUrl = v.uploaderAvatarUrl ?: ch.avatarUrl,
+                uploaderName = v.uploaderName.ifBlank { ch.name },
+                uploaderUrl = v.uploaderUrl ?: ch.url,
+            )
+        },
+        page.loadNext?.let { next -> { withChannelInfo(next(), ch) } },
+    )
 
     init { videos.refresh() }
 

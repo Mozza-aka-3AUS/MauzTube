@@ -1,0 +1,1 @@
+Channel pages: every video now shows the channel's icon, like the rest of the app.

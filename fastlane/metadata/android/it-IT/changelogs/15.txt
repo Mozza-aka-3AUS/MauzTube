@@ -1,0 +1,1 @@
+Pagina del canale: ogni video ora mostra l'icona del canale, come nel resto dell'app.
