@@ -1,0 +1,1 @@
+Full screen: a suggested video opened from the "Up next" panel now starts in landscape full screen too, instead of switching back to portrait.

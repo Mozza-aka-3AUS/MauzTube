@@ -1,0 +1,1 @@
+Schermo intero: un video aperto dal pannello dei consigliati ora parte anch'esso in orizzontale a schermo intero, invece di tornare in verticale.

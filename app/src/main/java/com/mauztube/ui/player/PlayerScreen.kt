@@ -137,7 +137,6 @@ fun PlayerScreen(
         if (isTv) onBack()
     }
 
-    FullscreenEffect(fullscreen)
     val rating by vm.rating.collectAsStateWithLifecycle()
     val votes by vm.votes.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
@@ -273,8 +272,14 @@ fun PlayerScreen(
     }
 }
 
+/**
+ * Orientamento orizzontale e barre di sistema nascoste a schermo intero. È applicato una sola
+ * volta per tutta l'app (in AppNavigation), non dalla singola schermata video: aprendo un altro
+ * video a schermo intero la schermata vecchia si chiude dopo quella nuova e, chiudendosi,
+ * rimetteva il telefono in verticale.
+ */
 @Composable
-private fun FullscreenEffect(fullscreen: Boolean) {
+internal fun FullscreenEffect(fullscreen: Boolean) {
     val activity: Activity = LocalActivity.current ?: return
     DisposableEffect(fullscreen) {
         val window = activity.window

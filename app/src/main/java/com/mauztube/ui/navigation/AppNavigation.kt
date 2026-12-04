@@ -205,6 +205,8 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
     // Lasciando la schermata video (non passando a un altro video) si esce dallo schermo intero.
     val onPlayerRoute = destination?.hasRoute(PlayerRoute::class) == true
     LaunchedEffect(onPlayerRoute) { if (!onPlayerRoute) app.playback.setFullscreen(false) }
+    val fullscreen by app.playback.fullscreen.collectAsStateWithLifecycle()
+    com.mauztube.ui.player.FullscreenEffect(fullscreen && onPlayerRoute)
 
     // Adattamento allo schermo: schede a sinistra (rail) quando lo schermo è largo
     // (orizzontale, pieghevoli, tablet); etichette brevi se ogni scheda ha poco spazio.
