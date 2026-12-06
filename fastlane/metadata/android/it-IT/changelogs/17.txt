@@ -1,0 +1,1 @@
+Il mini player ora sale sopra la tastiera mentre scrivi (ad esempio nella ricerca), come nell'app ufficiale di YouTube.

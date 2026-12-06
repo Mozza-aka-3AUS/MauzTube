@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -407,7 +411,15 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                 val onPlayer = destination?.hasRoute(PlayerRoute::class) == true
                 val onLogin = destination?.hasRoute(LoginRoute::class) == true
                 if (!onLogin) {
-                    Column(Modifier.align(Alignment.BottomEnd), horizontalAlignment = Alignment.End) {
+                    // Con la tastiera aperta (es. ricerca) il mini player sale sopra la tastiera,
+                    // come su YouTube. La barra di navigazione è già nel margine della Scaffold.
+                    Column(
+                        Modifier.align(Alignment.BottomEnd).windowInsetsPadding(
+                            androidx.compose.foundation.layout.WindowInsets.ime
+                                .exclude(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+                        ),
+                        horizontalAlignment = Alignment.End,
+                    ) {
                         if (!onPlayer) {
                             MiniPlayer(
                                 manager = app.playback,
