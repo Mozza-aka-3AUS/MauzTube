@@ -268,6 +268,10 @@ fun PlayerWithControls(
     var tapTick by remember { mutableIntStateOf(0) }
     var lastSeekTapAt by remember { mutableStateOf(0L) }
     var sheetOpen by remember { mutableStateOf(false) }
+    // Dito tenuto premuto: 1 = avanti a 2x, -1 = indietro a 2x, 0 = niente.
+    var holdSide by remember { mutableIntStateOf(0) }
+    var holdJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var holdEnd by remember { mutableStateOf<() -> Unit>({}) }
     val primary = MaterialTheme.colorScheme.primary
 
     // Nasconde i controlli dopo 3 s di riproduzione senza interazioni.
@@ -408,6 +412,57 @@ fun PlayerWithControls(
                 ) { v, _ -> relatedP = v }
             }
         }
+        /**
+         * Dito tenuto premuto sul video, come su YouTube: a destra avanti a 2x, a sinistra
+         * indietro a 2x (il player non sa riprodurre al contrario: in pausa si arretra a salti,
+         * con ricerche ai fotogrammi chiave per restare fluidi). Al rilascio tutto torna com'era.
+         */
+        fun startHold(x: Float, width: Float) {
+            if (snap.playbackState == Player.STATE_ENDED || snap.duration <= 0 || player.isCurrentMediaItemLive) return
+            holdJob?.cancel()
+            val side = if (x < width / 2) -1 else 1
+            val wasPlaying = player.playWhenReady
+            holdSide = side
+            visible = false
+            if (side > 0) {
+                val speed = player.playbackParameters.speed
+                player.setPlaybackSpeed(2f)
+                if (!wasPlaying) player.play()
+                holdEnd = {
+                    player.setPlaybackSpeed(speed)
+                    if (!wasPlaying) player.pause()
+                }
+            } else {
+                player.pause()
+                player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+                val start = player.currentPosition
+                val t0 = android.os.SystemClock.uptimeMillis()
+                var target = start
+                holdJob = gestureScope.launch {
+                    while (target > 0) {
+                        target = (start - 2 * (android.os.SystemClock.uptimeMillis() - t0)).coerceAtLeast(0)
+                        // Nuova ricerca solo quando la precedente ha mostrato il fotogramma.
+                        if (player.playbackState != Player.STATE_BUFFERING) player.seekTo(target)
+                        delay(120)
+                    }
+                }
+                holdEnd = {
+                    player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
+                    player.seekTo(target)
+                    if (wasPlaying) player.play()
+                }
+            }
+        }
+        fun endHold() {
+            holdJob?.cancel()
+            holdJob = null
+            if (holdSide != 0) {
+                holdSide = 0
+                holdEnd()
+                holdEnd = {}
+            }
+        }
+        DisposableEffect(Unit) { onDispose { endHold() } }
         /** Rilascio: oltre circa un terzo (o con un gesto rapido) completa, altrimenti torna indietro. */
         fun settleRelated(velocityY: Float) {
             val p = relatedP
@@ -431,6 +486,8 @@ fun PlayerWithControls(
                         if (side < 0) player.seekBack() else player.seekForward()
                         interaction++
                     },
+                    onHoldStart = { x, w -> startHold(x, w) },
+                    onHoldEnd = { endHold() },
                 )
                 .onGloballyPositioned { gestureCoords = it }
                 .pointerInput(fullscreen, backDispatcher) {
@@ -581,6 +638,23 @@ fun PlayerWithControls(
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = primary)
         }
         DoubleTapFlash(tapSide, tapTick, if (tapSide < 0) "−$tapSeconds s" else "+$tapSeconds s")
+        // Etichetta in alto durante la pressione prolungata ("2x ▶▶" / "◀◀ 2x"), come su YouTube.
+        AnimatedVisibility(
+            visible = holdSide != 0,
+            enter = fadeIn(tween(120)), exit = fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.TopCenter)
+                .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                .padding(top = 16.dp),
+        ) {
+            var shownSide by remember { mutableIntStateOf(1) }
+            if (holdSide != 0) shownSide = holdSide
+            Text(
+                if (shownSide < 0) "◀◀  2x" else "2x  ▶▶",
+                color = Color.White, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
         seekFeedback?.let {
             Text(
                 it, color = Color.White, style = MaterialTheme.typography.titleMedium,
@@ -679,11 +753,15 @@ fun PlayerWithControls(
 
                 // --- controlli centrali ---
                 if (!buffering) {
+                    // Spazi più stretti fuori dallo schermo intero: i cinque tasti stanno anche
+                    // sui telefoni in verticale (servono circa 345 dp).
                     Row(
                         Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 28.dp else 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // ⏮ / ⏭ un po' più piccoli dei tasti ±10 s, che a loro volta lo sono del play.
+                        ControlButton(AppIcons.SkipPrevious, tr("Previous", "Precedente"), { manager.playPrevious(); interaction++ }, size = 32)
                         ControlButton(AppIcons.Replay10, tr("Back 10 s", "Indietro 10 s"), { player.seekBack(); interaction++ }, size = 40, spin = -40f)
                         val ended = snap.playbackState == Player.STATE_ENDED
                         Box(
@@ -721,6 +799,10 @@ fun PlayerWithControls(
                             }
                         }
                         ControlButton(AppIcons.Forward10, tr("Forward 10 s", "Avanti 10 s"), { player.seekForward(); interaction++ }, size = 40, spin = 40f)
+                        ControlButton(
+                            AppIcons.SkipNext, tr("Next", "Successivo"), { manager.playNext(); interaction++ },
+                            size = 32, enabled = queueSize > 0 || related.isNotEmpty(),
+                        )
                     }
                 }
 
@@ -940,6 +1022,7 @@ private fun ControlButton(
     size: Int = 24,
     /** Rotazione di "scatto" al tocco (±10 s), poi ritorno elastico. */
     spin: Float = 0f,
+    enabled: Boolean = true,
 ) {
     val rotation = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -953,9 +1036,10 @@ private fun ControlButton(
             }
         },
         modifier = Modifier.size((size + 20).dp).pressScale(interaction, 0.85f),
+        enabled = enabled,
         interactionSource = interaction,
     ) {
-        Icon(icon, description, tint = tint, modifier = Modifier.size(size.dp).graphicsLayer { rotationZ = rotation.value })
+        Icon(icon, description, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(size.dp).graphicsLayer { rotationZ = rotation.value })
     }
 }
 
@@ -1048,14 +1132,30 @@ fun SeekBar(
 private fun Modifier.pointerInputTaps(
     onTap: () -> Unit,
     onDoubleTap: (x: Float, width: Float) -> Unit,
+    /** Pressione prolungata (inizio, con il punto) e rilascio del dito. */
+    onHoldStart: ((x: Float, width: Float) -> Unit)? = null,
+    onHoldEnd: () -> Unit = {},
 ): Modifier = this.then(
     Modifier.pointerInput(Unit) {
         var lastTime = 0L
         var lastX = -1f
+        var holding = false
         // Dopo un doppio tocco, ogni altro tocco rapido sullo stesso lato aggiunge 10 s
         // (come su YouTube), senza dover ripetere il doppio tocco.
         var seekUntil = 0L
         detectTapGestures(
+            onPress = {
+                holding = false
+                tryAwaitRelease()
+                if (holding) { holding = false; onHoldEnd() }
+            },
+            onLongPress = onHoldStart?.let { start ->
+                { o ->
+                    holding = true
+                    lastTime = 0L
+                    start(o.x, size.width.toFloat())
+                }
+            },
             onTap = { o ->
                 val now = System.currentTimeMillis()
                 val w = size.width.toFloat()

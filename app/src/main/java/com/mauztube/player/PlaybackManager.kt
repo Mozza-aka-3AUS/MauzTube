@@ -374,9 +374,19 @@ class PlaybackManager @Inject constructor(
     /** Apre un video; se è già quello caricato non fa nulla (es. ritorno dal mini player). */
     /** @param startMs punto di partenza esplicito (link con t=), prevale sulla ripresa. */
     fun open(videoId: String, preview: VideoItem?, resume: Boolean = false, startMs: Long? = null) {
+        openInternal(videoId, preview, resume, startMs, remember = true)
+    }
+
+    private fun openInternal(videoId: String, preview: VideoItem?, resume: Boolean, startMs: Long?, remember: Boolean) {
         if (_nowPlaying.value?.videoId == videoId) {
             startMs?.let { player.seekTo(it) }
             return
+        }
+        // Il video lasciato diventa il "precedente" (tasto ⏮).
+        if (remember) currentItem()?.let { cur ->
+            previousVideos.removeAll { it.id == cur.id }
+            previousVideos.addLast(cur)
+            if (previousVideos.size > 50) previousVideos.removeFirst()
         }
         forceResume = resume
         playedThisSession += videoId
@@ -426,6 +436,7 @@ class PlaybackManager @Inject constructor(
         _subtitleText.value = null
         _nowPlaying.value = null
         _queue.value = emptyList()
+        previousVideos.clear()
         _fullscreen.value = false
         appScope.launch(saveDispatcher) { playback.clearActiveVideo() }
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -501,6 +512,35 @@ class PlaybackManager @Inject constructor(
     }
 
     fun clearQueue() { _queue.value = emptyList() }
+
+    /** Video lasciati in questa sessione, dal più vecchio al più recente (tasto ⏮). */
+    private val previousVideos = ArrayDeque<VideoItem>()
+
+    /** Video che partirebbe con ⏭: primo della coda, altrimenti primo consigliato non ancora visto. */
+    private fun nextVideo(): VideoItem? = _queue.value.firstOrNull()
+        ?: details?.related?.firstOrNull { it.id !in playedThisSession && !it.isLive }
+        ?: details?.related?.firstOrNull { !it.isLive }
+
+    /** ⏭: passa al prossimo video (coda o consigliati). */
+    fun playNext() {
+        val next = nextVideo() ?: return
+        if (_queue.value.firstOrNull()?.id == next.id) _queue.value = _queue.value.drop(1)
+        open(next.id, next)
+    }
+
+    /**
+     * ⏮ come su YouTube: dopo i primi secondi riporta il video all'inizio; all'inizio (o
+     * ripremuto subito) torna al video guardato prima, se c'è.
+     */
+    fun playPrevious() {
+        val prev = previousVideos.lastOrNull()
+        if (prev == null || player.currentPosition > RESTART_THRESHOLD_MS) {
+            player.seekTo(0)
+            return
+        }
+        previousVideos.removeLast()
+        openInternal(prev.id, prev, resume = false, startMs = null, remember = false)
+    }
 
     /** Estrae in anticipo il prossimo video della coda: il passaggio sarà quasi istantaneo. */
     private fun prefetchNextInQueue() {
@@ -899,6 +939,8 @@ class PlaybackManager @Inject constructor(
         const val ACCOUNT_RESUME_WAIT_MS = 2_500L
         /** Ogni quanto inviare la posizione all'account durante la visione. */
         const val PROGRESS_PING_MS = 30_000L
+        /** Oltre questa posizione ⏮ riporta all'inizio invece di tornare al video precedente. */
+        const val RESTART_THRESHOLD_MS = 3_000L
     }
 
     /** Il video corrente come elemento di lista (per valutazioni, playlist, ecc.). */
