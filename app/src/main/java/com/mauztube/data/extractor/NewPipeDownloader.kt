@@ -46,6 +46,12 @@ class NewPipeDownloader @Inject constructor(
     // Si riusa quello ottenuto negli ultimi 30 minuti per lo stesso client.
     private val visitorCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Response>>()
 
+    /**
+     * Nuova sessione YouTube: il prossimo video chiederà un visitor_id nuovo. Serve quando
+     * YouTube limita gli stream della sessione attuale (vedi YouTubeRepository.streamsCut).
+     */
+    fun startNewSession() = visitorCache.clear()
+
     private fun visitorKey(request: Request): String? {
         if (!request.url().contains("/visitor_id")) return null
         val body = request.dataToSend()?.toString(Charsets.UTF_8) ?: return null

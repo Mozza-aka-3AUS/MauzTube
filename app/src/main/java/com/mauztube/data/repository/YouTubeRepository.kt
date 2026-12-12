@@ -74,6 +74,8 @@ class YouTubeRepository @Inject constructor(
     private val http: OkHttpClient,
     private val account: AccountManager,
     private val authenticated: AuthenticatedStreamFetcher,
+    private val downloader: com.mauztube.data.extractor.NewPipeDownloader,
+    @com.mauztube.di.MediaHttp private val media: OkHttpClient,
     @ApplicationContext private val context: Context,
     @ApplicationScope private val appScope: CoroutineScope,
 ) {
@@ -226,6 +228,35 @@ class YouTubeRepository @Inject constructor(
         }
     }
 
+    /**
+     * true se YouTube consegna solo l'inizio degli stream di questa estrazione.
+     *
+     * Da dicembre 2026 YouTube, per alcune sessioni senza token anti-bot, serve solo il primo
+     * minuto circa di audio e video: oltre risponde 403 (il video parte e poi si ferma con
+     * ERROR_CODE_IO_BAD_HTTP_STATUS, e la ripresa da metà fallisce subito). Le sessioni nuove di
+     * solito non sono limitate. Si chiede UN byte verso la fine dell'audio: ~100 ms, in
+     * background mentre il video è già partito.
+     */
+    suspend fun streamsCut(d: VideoDetails): Boolean = withContext(Dispatchers.IO) {
+        if (d.isLive || d.durationSeconds in 1..PROBE_MIN_SECONDS) return@withContext false
+        val s = (d.streams.audioOnly + d.streams.videoOnly).firstOrNull { "googlevideo.com" in it.url }
+            ?: return@withContext false
+        val len = s.contentLength.takeIf { it > 0 }
+            ?: CLEN.find(s.url)?.groupValues?.get(1)?.toLongOrNull()
+            ?: return@withContext false
+        val offset = len * 9 / 10
+        val spec = com.mauztube.player.YouTubeStreamRequest.forUrl(s.url)
+        val builder = Request.Builder().url(s.url).header("Range", "bytes=$offset-$offset")
+        spec.headers.forEach { (k, v) -> builder.header(k, v) }
+        spec.postBody?.let { builder.post(okhttp3.RequestBody.create(null, it)) }
+        runCatching { media.newCall(builder.build()).execute().use { it.code == 403 } }
+            .onFailure { Log.w(TAG, "Verifica degli stream non riuscita", it) }
+            .getOrDefault(false)
+    }
+
+    /** Nuova sessione YouTube (nuovo visitor_id) per le estrazioni successive. */
+    fun newSession() = downloader.startNewSession()
+
     /** Estrae in background i primi [max] video della lista, se la rete non è a consumo. */
     fun prefetch(videoIds: List<String>, max: Int = 3, evenIfMetered: Boolean = false) {
         if (!evenIfMetered && isMetered()) return
@@ -372,6 +403,9 @@ class YouTubeRepository @Inject constructor(
     }
 
     private companion object {
+        /** Video più corti: il limite (circa il primo minuto) non li tocca. */
+        const val PROBE_MIN_SECONDS = 90L
+        val CLEN = Regex("[?&]clen=(\\d+)")
         const val TAG = "YouTubeRepository"
         const val CACHE_SIZE = 30
         const val CACHE_TTL_MS = 30 * 60 * 1000L

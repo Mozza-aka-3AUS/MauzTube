@@ -1,0 +1,1 @@
+Risolto il blocco dei video dopo circa un minuto con ERROR_CODE_IO_BAD_HTTP_STATUS: quando YouTube limita gli stream di una sessione, MauzTube se ne accorge e continua con una sessione nuova dallo stesso punto.

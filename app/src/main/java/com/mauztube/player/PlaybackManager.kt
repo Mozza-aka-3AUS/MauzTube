@@ -236,6 +236,8 @@ class PlaybackManager @Inject constructor(
     private var loopsJob: Job? = null
     private var resumeOverrideMs: Long? = null
     private var autoRetried = false
+    /** Nuove sessioni YouTube già provate per il video attuale (stream limitati, vedi load). */
+    private var sessionRetries = 0
     private var preferredVideoMime: String? = null
     private var inBackground = false
     private var watchSession: RecommendationRepository.WatchSession? = null
@@ -327,6 +329,18 @@ class PlaybackManager @Inject constructor(
             Log.w(TAG, "Errore di riproduzione", error)
             if (recoverFromDecoderError(error)) return
             recordPlaybackError(error)
+            // 403 dagli stream: sessione limitata da YouTube (o URL scaduti). Si riprova con una
+            // sessione nuova dal punto raggiunto, fino a MAX_SESSION_RETRIES volte.
+            val http403 = generateSequence(error as Throwable) { it.cause }
+                .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                .any { it.responseCode == 403 }
+            if (http403 && sessionRetries < MAX_SESSION_RETRIES) {
+                sessionRetries++
+                repo.newSession()
+                resumeOverrideMs = player.currentPosition
+                load(forceRefresh = true)
+                return
+            }
             // Gli URL googlevideo scadono (~6 h): un tentativo automatico di ri-estrazione.
             if (!autoRetried) {
                 autoRetried = true
@@ -405,6 +419,7 @@ class PlaybackManager @Inject constructor(
         watchSession = null
         personalizedRelated = null
         autoRetried = false
+        sessionRetries = 0
         resumeOverrideMs = startMs
         skipper.setSegments(emptyList())
         _votes.value = null
@@ -417,6 +432,7 @@ class PlaybackManager @Inject constructor(
 
     fun retry() {
         autoRetried = false
+        sessionRetries = 0
         resumeOverrideMs = player.currentPosition.takeIf { it > 0 }
         load(forceRefresh = true)
     }
@@ -709,6 +725,7 @@ class PlaybackManager @Inject constructor(
             player.playWhenReady = true
 
             setState(PlayerUiState.Ready(d, emptyList(), resumeMs))
+            launch { guardAgainstCutStreams(videoId, d) }
             autoSelectSubtitles(d)
             prefetchNextInQueue()
             if (settings.showDislikes && !d.isLive) {
@@ -923,6 +940,51 @@ class PlaybackManager @Inject constructor(
         return if (kotlin.math.abs(accountMs - localMs) <= tolerance) localMs else accountMs
     }
 
+    /**
+     * Se YouTube ha limitato gli stream di questa sessione (solo il primo minuto circa, vedi
+     * [YouTubeRepository.streamsCut]) si estrae di nuovo il video con una sessione nuova e si
+     * passa ai nuovi stream dal punto raggiunto, prima che la riproduzione si fermi.
+     */
+    private suspend fun guardAgainstCutStreams(videoId: String, d: VideoDetails) {
+        if (!repo.streamsCut(d)) return
+        while (sessionRetries < MAX_SESSION_RETRIES) {
+            if (_nowPlaying.value?.videoId != videoId) return
+            sessionRetries++
+            Log.i(TAG, "Stream limitati da YouTube: nuova sessione ($sessionRetries)")
+            repo.newSession()
+            val fresh = try {
+                repo.videoDetails(videoId, forceRefresh = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Nuova estrazione non riuscita", e)
+                return
+            }
+            if (_nowPlaying.value?.videoId != videoId) return
+            if (repo.streamsCut(fresh)) continue
+            switchStreams(fresh)
+            return
+        }
+    }
+
+    /** Sostituisce gli stream del video in riproduzione mantenendo posizione e play/pausa. */
+    private fun switchStreams(fresh: VideoDetails) {
+        val built = runCatching { mediaSourceBuilder.build(fresh, settings.maxVideoHeight) }
+            .getOrElse { Log.w(TAG, "Nuovi stream non utilizzabili", it); return }
+        val position = player.currentPosition
+        val playWhenReady = player.playWhenReady
+        preferredVideoMime = built.preferredVideoMime
+        applyTrackPreferences()
+        player.setMediaSource(built.source, position)
+        player.prepare()
+        player.playWhenReady = playWhenReady
+        val previous = details
+        details = fresh.copy(
+            subtitles = previous?.subtitles ?: fresh.subtitles,
+            related = previous?.related ?: fresh.related,
+        )
+    }
+
     private fun reportWatchProgress() {
         val session = watchSession ?: return
         val pos = player.currentPosition / 1000.0
@@ -941,6 +1003,8 @@ class PlaybackManager @Inject constructor(
         const val PROGRESS_PING_MS = 30_000L
         /** Oltre questa posizione ⏮ riporta all'inizio invece di tornare al video precedente. */
         const val RESTART_THRESHOLD_MS = 3_000L
+        /** Nuove sessioni da provare quando YouTube limita gli stream. */
+        const val MAX_SESSION_RETRIES = 3
     }
 
     /** Il video corrente come elemento di lista (per valutazioni, playlist, ecc.). */
