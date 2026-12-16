@@ -1,0 +1,1 @@
+Home: l’etichetta sotto il logo ora indica semplicemente "Sincronizzato" quando i consigli arrivano dall’account Google, oppure "Non sincronizzato" quando sono calcolati sul dispositivo.

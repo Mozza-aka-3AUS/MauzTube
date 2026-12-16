@@ -1,0 +1,1 @@
+Home: the label under the logo now simply says "Synchronized" when recommendations come from your Google account, or "Not Synchronized" when they are computed on the device.

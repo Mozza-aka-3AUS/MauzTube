@@ -202,8 +202,9 @@ fun HomeScreen(
                             onClick = {},
                             label = {
                                 Text(
-                                    if (source == HomeSource.ACCOUNT) tr("From your Google account", "Dal tuo account Google")
-                                    else tr("Based on your subscriptions and history", "In base a iscrizioni e video visti")
+                                    // Consigli dall'account Google (sincronizzati) o calcolati sul telefono.
+                                    if (source == HomeSource.ACCOUNT) tr("Synchronized", "Sincronizzato")
+                                    else tr("Not Synchronized", "Non sincronizzato")
                                 )
                             },
                         )
