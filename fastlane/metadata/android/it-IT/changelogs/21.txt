@@ -1,0 +1,1 @@
+Nuova barra di navigazione flottante sui telefoni: un'isola a forma di pillola staccata dai bordi, con icone più grandi e senza etichette; l'evidenziazione scivola fluida da un'icona all'altra. Il contenuto scorre dietro la barra. Tablet, orizzontale e Android TV mantengono la barra laterale.

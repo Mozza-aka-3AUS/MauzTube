@@ -104,7 +104,7 @@ fun SettingsScreen(onLogin: () -> Unit, modifier: Modifier = Modifier, vm: Setti
     var cookieDialog by remember { mutableStateOf(false) }
 
     // Lista "lazy" a elementi piccoli: durante lo scorrimento si compone una riga alla volta.
-    LazyColumn(modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom(24.dp))) {
         item(key = "lang") { Section(tr("Language", "Lingua")) }
         item(key = "lang-sel") { com.mauztube.ui.onboarding.LanguageSelector(Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
         divider("d-lang")

@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,8 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -213,10 +215,9 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
     com.mauztube.ui.player.FullscreenEffect(fullscreen && onPlayerRoute)
 
     // Adattamento allo schermo: schede a sinistra (rail) quando lo schermo è largo
-    // (orizzontale, pieghevoli, tablet); etichette brevi se ogni scheda ha poco spazio.
+    // (orizzontale, pieghevoli, tablet); sui telefoni in verticale la dock flottante in basso.
     val window = com.mauztube.ui.components.windowSize()
     val useRail = window.wide
-    val narrowNav = window.widthDp / 5f / window.fontScale.coerceAtLeast(1f) < 76f
 
     fun goHomeOrTop() {
         if (destination?.hasRoute(HomeRoute::class) == true) homeScrollToTop.tryEmit(Unit)
@@ -271,27 +272,33 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                     )
                 }
             },
-            bottomBar = {
-                if (topLevel != null && !useRail) {
-                    NavigationBar {
-                        TOP_LEVEL.forEach { item ->
-                            NavigationBarItem(
-                                selected = item == topLevel,
-                                onClick = { openTopLevel(item) },
-                                icon = { Icon(item.icon, item.label) },
-                                // Etichette lunghe si rimpiccioliscono; se lo spazio è poco si usa
-                                // la forma breve ("Subs") invece di tagliarle.
-                                label = { NavLabel(if (narrowNav) item.shortLabel else item.label) },
-                            )
-                        }
-                    }
-                }
-            },
+            // Niente bottomBar: sui telefoni in verticale la navigazione è la dock flottante
+            // (FloatingDock), sovrapposta al contenuto più sotto.
         ) { padding ->
             val fullscreen by app.playback.fullscreen.collectAsStateWithLifecycle()
+            // Dock a isola nelle schermate principali sui telefoni in verticale; su schermi larghi
+            // (tablet, orizzontale, TV) resta la barra laterale.
+            val dockShown = topLevel != null && !useRail && !fullscreen
+            // Con la dock il contenuto arriva fino al fondo dello schermo e le scorre dietro:
+            // nessun margine inferiore (la dock gestisce da sé la barra dei gesti).
+            val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val contentPadding = when {
+                fullscreen -> androidx.compose.foundation.layout.PaddingValues(0.dp)
+                dockShown -> androidx.compose.foundation.layout.PaddingValues(
+                    start = padding.calculateStartPadding(layoutDir),
+                    top = padding.calculateTopPadding(),
+                    end = padding.calculateEndPadding(layoutDir),
+                    bottom = 0.dp,
+                )
+                else -> padding
+            }
+            val navBarBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+                .asPaddingValues().calculateBottomPadding()
+            val dockSpace = if (dockShown) navBarBottom + DockMetrics.Space else 0.dp
             // A schermo intero il player usa TUTTO il display (anche la zona del foro della
             // fotocamera): nessun margine della Scaffold esterna.
-            Row(Modifier.padding(if (fullscreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else padding).fillMaxSize()) {
+            CompositionLocalProvider(com.mauztube.ui.components.LocalDockPadding provides dockSpace) {
+            Row(Modifier.padding(contentPadding).fillMaxSize()) {
             if (useRail && topLevel != null && !fullscreen) {
                 // Schermi bassi (telefono in orizzontale): etichetta solo sulla scheda attiva;
                 // in ogni caso la colonna scorre, così nessuna scheda resta irraggiungibile.
@@ -428,8 +435,29 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                             )
                         }
                         QueueBar(app.playback, onOpen = { queueOpen = true })
+                        // Mini player e coda restano sopra la dock, senza coprirla.
+                        Spacer(Modifier.height(dockSpace))
                     }
                 }
+                // ---- Dock di navigazione flottante ----
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = dockShown,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = androidx.compose.animation.slideInVertically(tween(com.mauztube.ui.components.Motion.MEDIUM)) { it } +
+                        fadeIn(tween(com.mauztube.ui.components.Motion.MEDIUM)),
+                    exit = androidx.compose.animation.slideOutVertically(tween(com.mauztube.ui.components.Motion.FAST)) { it } +
+                        fadeOut(tween(com.mauztube.ui.components.Motion.FAST)),
+                ) {
+                    // Ultima scheda attiva: durante l'uscita la pillola non salta su un'altra scheda.
+                    var lastIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    TOP_LEVEL.indexOf(topLevel).takeIf { it >= 0 }?.let { lastIndex = it }
+                    FloatingDock(
+                        items = TOP_LEVEL.map { DockItem(it.icon, it.label) },
+                        selectedIndex = lastIndex,
+                        onSelect = { openTopLevel(TOP_LEVEL[it]) },
+                    )
+                }
+            }
             }
             }
         }

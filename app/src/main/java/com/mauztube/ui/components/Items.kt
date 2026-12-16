@@ -379,13 +379,13 @@ fun ContentList(
     if (state.items.isEmpty()) {
         when {
             state.loading -> if (header != null) {
-                LazyColumn(modifier.fillMaxSize()) {
+                LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                     header()
                     item { SkeletonList(Modifier.height(900.dp), count = 3) }
                 }
             } else SkeletonList(modifier)
             state.error != null -> MessageView(tr("Error: ${state.error}", "Errore: ${state.error}"), modifier, onAction = onRetry)
-            header != null -> LazyColumn(modifier.fillMaxSize()) {
+            header != null -> LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                 header()
                 item { MessageView(emptyMessage, Modifier.height(240.dp)) }
             }
@@ -416,7 +416,7 @@ fun ContentList(
     }
 
     // I risultati compaiono in dissolvenza al posto dello scheletro di caricamento.
-    LazyColumn(modifier.fillMaxSize().appearIn(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(modifier.fillMaxSize().appearIn(), state = listState, contentPadding = PaddingValues(bottom = dockAwareBottom(16.dp))) {
         header?.invoke(this)
         items(state.items, key = { it.url }, contentType = { if (it is VideoItem) 0 else 1 }) { item ->
             when (item) {

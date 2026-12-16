@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -97,7 +98,7 @@ fun HistoryScreen(
             modifier = modifier.fillMaxSize(),
         ) {
             if (state.items.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                     item { MyCommentsCard(onMyComments) }
                     item { AssistChip(onClick = {}, label = { Text(tr("Google account history", "Cronologia dell'account Google")) }, modifier = Modifier.padding(horizontal = 12.dp)) }
                     items(state.items, key = { it.id }) { v ->
@@ -145,7 +146,7 @@ fun HistoryScreen(
                 Text(tr("${list.size} videos", "${list.size} video"), style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = { confirmClear = true }) { Text(tr("Clear all", "Cancella tutto")) }
             }
-            LazyColumn {
+            LazyColumn(contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                 items(list, key = { it.videoId }) { entry ->
                     VideoCard(
                         video = entry.toVideoItem(),

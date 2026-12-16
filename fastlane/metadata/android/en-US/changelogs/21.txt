@@ -1,0 +1,1 @@
+New floating navigation dock on phones: a pill-shaped island detached from the screen edges, with larger icons and no labels; the selection highlight slides smoothly from one icon to the next. Content scrolls behind it. Tablets, landscape and Android TV keep the side bar.
