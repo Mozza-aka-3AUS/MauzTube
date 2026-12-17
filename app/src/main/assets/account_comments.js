@@ -64,21 +64,42 @@
     var rest = byLink ? '' : label(it.mark).replace(DELETE, '').trim();
     var links = Array.from(it.node.querySelectorAll('a[href]')).map(function (a) { return { a: a, l: videoLink(a), t: clean(a.innerText || a.textContent) }; }).filter(function (x) { return x.l; });
     var lc = (links.find(function (x) { return x.l.lc; }) || { l: { lc: '' } }).l.lc;
-    var titled = links.filter(function (x) { return x.t && !JUNK.test(x.t); });
-    var main = titled.find(function (x) { return !x.l.lc; }) || titled[titled.length - 1];
+    // Due link allo stesso video: il titolo e la miniatura, che come testo ha solo la durata.
+    var titled = links.filter(function (x) { return x.t && !JUNK.test(x.t) && !/^(?:\d{1,2}:)?\d{1,3}:\d{2}$|^live$/i.test(x.t); });
+    var main = titled[0];
     var title = main ? main.t : '';
     var time = '', texts = [];
     blocks(it.node, []).forEach(function (b) {
       if (JUNK.test(b.t)) return;
       var isTitle = main && (b.n === main.a || b.n.contains(main.a) || main.a.contains(b.n));
       if (isTitle) return;
+      if (links.some(function (x) { return x !== main && x.a.contains(b.n); })) return;
       var m = b.t.length < 40 && b.t.match(TIME);
       if (m) { time = time || m[1]; return; }
       if (/^(?:commented|replied|reply|added a comment|on)(?:\s+(?:on|to))?:?$/i.test(b.t)) return;
       texts.push(b.t);
     });
-    var text = texts.find(function (t) { return rest && (t === rest || t.indexOf(rest.replace(/(?:…|\.\.\.)$/, '')) === 0); }) || texts[0] || (rest !== title ? rest : '');
-    return { v: links.length ? links[0].l.v : '', lc: lc, title: title, text: text, day: days.get(it.node) || '', time: time };
+    // Voci senza video: la frase sotto al commento dice perché ("Commented on a private video",
+    // "… an unavailable video", "… Nome's post").
+    var kind = '', owner = '', post = '';
+    var about = texts.find(function (t) { return /^(?:Commented|Replied to a comment) on\s/.test(t); });
+    var postLink = Array.from(it.node.querySelectorAll('a[href*="youtube.com/post/"],a[href*="/community?"]'))[0];
+    if (postLink) {
+      kind = 'post'; post = postLink.href;
+      var row = postLink.parentElement && clean(postLink.parentElement.innerText || postLink.parentElement.textContent);
+      var who = /^(?:Commented|Replied to a comment) on\s+(.+?)['’]s?\s+post$/i.exec(row || '');
+      owner = who ? who[1] : '';
+      texts = texts.filter(function (t) { return t !== row; });
+      try { lc = lc || new URL(post).searchParams.get('lc') || ''; } catch (e) { }
+    } else if (about && !title) {
+      kind = /\bprivate video$/i.test(about) ? 'private' : /\b(?:unavailable|deleted|removed) video$/i.test(about) ? 'unavailable' : '';
+      if (kind) texts = texts.filter(function (t) { return t !== about; });
+    }
+    // La pagina mostra solo l'inizio dei commenti lunghi; quello intero è nel nome del pulsante.
+    var flat = function (t) { return t.replace(/\s+/g, ' ').replace(/\s*(?:…|\.\.\.)$/, ''); };
+    var shown = texts.find(function (t) { return rest && (flat(rest).indexOf(flat(t)) === 0 || flat(t).indexOf(flat(rest)) === 0); });
+    var text = shown ? (flat(rest).length > flat(shown).length ? rest : shown) : texts[0] || (rest !== title ? rest : '');
+    return { v: links.length ? links[0].l.v : '', lc: lc, title: title, kind: kind, owner: owner, post: post, text: text, day: days.get(it.node) || '', time: time };
   }).filter(function (x) { return x.text; });
 
   // Altri commenti: pulsante "Load more" (fuori dalle voci) e scorrimento fino in fondo.

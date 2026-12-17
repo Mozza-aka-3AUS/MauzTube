@@ -268,6 +268,13 @@ Defaults: **dark** theme, system colours **off**, resume and automatic reopening
   to queue") and, with an account, the Google account's playlists. "Save to playlist" is
   available from the ⋮ menu and from the **Save** button in the player, and every change shows a
   short confirmation ("Added to …", "Removed from …").
+- **Public playlists** from search (filters: All, Videos, Channels, Playlists) and from channel
+  pages, whose tabs are Videos, Live, Playlists and Collections (courses, podcasts, shows,
+  releases and the sections featured by the creator).
+- **Play next**: puts a video at the top of the queue.
+- **Several Google accounts**: tap the profile in Home to switch, add or sign out. Each account
+  has its own WebView profile (session), database and preferences; downloads and settings are
+  shared. Switching restarts the app, so nothing of the previous account stays in memory.
 - **Playlist sync** with the account: every playlist on the phone gets a private copy on the
   Google account (created when you sign in, or as soon as the playlist is created), and adding,
   removing, renaming and deleting are repeated there. Other playlists of the account can be used

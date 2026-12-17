@@ -31,11 +31,49 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import com.mauztube.data.account.AccountManager
+import com.mauztube.data.account.AccountSlots
+import com.mauztube.data.account.AccountSwitcher
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
-class LoginViewModel @Inject constructor(val account: AccountManager) : ViewModel()
+class LoginViewModel @Inject constructor(
+    val account: AccountManager,
+    private val slots: AccountSlots,
+    private val switcher: AccountSwitcher,
+) : ViewModel() {
+    /** Posto della sessione: quello in uso, o uno nuovo quando si aggiunge un account. */
+    private var target: String? = null
+    private var finished = false
+    var finishing by mutableStateOf(false)
+        private set
+
+    fun prepare(add: Boolean) { if (target == null) target = if (add) slots.newId() else slots.active }
+    private val slot get() = target ?: slots.active
+    private val adding get() = slot != slots.active
+
+    fun bind(web: WebView) = slots.bind(web, slot)
+    fun cookies(): CookieManager? = slots.cookies(slot)
+
+    /** Chiamato a ogni pagina di YouTube: se la sessione c'è, conclude l'accesso. */
+    fun check(onDone: () -> Unit) {
+        val cookies = cookies() ?: return
+        cookies.flush()
+        if (finished || !AccountManager.hasSession(cookies.getCookie(AccountManager.YT_URL))) return
+        finished = true
+        if (adding) {
+            finishing = true
+            viewModelScope.launch(com.mauztube.util.SafeHandler) { switcher.finishAdding(slot) }
+        } else {
+            account.refresh()
+            onDone()
+        }
+    }
+
+    override fun onCleared() { if (adding && !finished) switcher.cancelAdding(slot) }
+}
 
 /**
  * Login Google in un WebView: al termine i cookie di sessione di youtube.com restano nel
@@ -50,29 +88,31 @@ class LoginViewModel @Inject constructor(val account: AccountManager) : ViewMode
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun LoginScreen(onDone: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
+fun LoginScreen(onDone: () -> Unit, add: Boolean = false, vm: LoginViewModel = hiltViewModel()) {
+    remember(vm) { vm.prepare(add) }
     var loading by remember { mutableStateOf(true) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(tr("Sign in to Google", "Accedi a Google")) },
+                title = { Text(if (add) tr("Add account", "Aggiungi account") else tr("Sign in to Google", "Accedi a Google")) },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Default.Close, tr("Close", "Chiudi")) } },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading || vm.finishing) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.fillMaxSize()) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            vm.bind(this)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.userAgentString = CHROME_UA
-                            CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            vm.cookies()?.setAcceptCookie(true)
+                            vm.cookies()?.setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                     loading = true
@@ -82,9 +122,7 @@ fun LoginScreen(onDone: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
                                     loading = false
                                     // Login completato quando torniamo su youtube.com con i cookie di sessione.
                                     if (url.contains("youtube.com") && !url.contains("accounts.google")) {
-                                        CookieManager.getInstance().flush()
-                                        vm.account.refresh()
-                                        if (vm.account.hasSession.value) onDone()
+                                        vm.check(onDone)
                                     }
                                 }
                             }

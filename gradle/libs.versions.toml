@@ -13,6 +13,7 @@ composeBom = "2026.09.00"
 media3 = "1.11.1"
 room = "2.8.5"
 datastore = "1.2.1"
+webkit = "1.17.1"
 coroutines = "1.11.0"
 serialization = "1.11.0"
 okhttp = "5.5.0"
@@ -22,6 +23,7 @@ desugar = "2.1.5"
 jump3r = "1.0.5"
 
 [libraries]
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }

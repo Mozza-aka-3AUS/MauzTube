@@ -1,6 +1,7 @@
 package com.mauztube.player
 
 import com.mauztube.util.tr
+import com.mauztube.util.userMessage
 
 import android.content.ComponentName
 import android.content.Context
@@ -495,6 +496,19 @@ class PlaybackManager @Inject constructor(
         prefetchNextInQueue()
     }
 
+    /** "Riproduci dopo": in testa alla coda (se c'era già, viene spostato); a player chiuso parte subito. */
+    fun enqueueNext(video: VideoItem) {
+        val current = _nowPlaying.value?.videoId
+        if (current == null) {
+            open(video.id, video)
+            return
+        }
+        if (video.id == current) return
+        _queue.value = listOf(video) + _queue.value.filter { it.id != video.id }
+        prefetchNextInQueue()
+        com.mauztube.util.Feedback.show(tr("Will play next", "Verrà riprodotto dopo"))
+    }
+
     fun enqueueAll(videos: List<VideoItem>, playFirst: Boolean) {
         val list = videos.distinctBy { it.id }
         if (list.isEmpty()) return
@@ -693,7 +707,7 @@ class PlaybackManager @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Estrazione fallita", e)
-                setState(PlayerUiState.Error(e.message ?: e.javaClass.simpleName, retryable = true))
+                setState(PlayerUiState.Error(e.userMessage(), retryable = true))
                 return@launch
             } finally {
                 hub?.let { com.mauztube.data.extractor.EarlyPlayerHub.unregister(videoId, it) }
@@ -715,7 +729,7 @@ class PlaybackManager @Inject constructor(
             val built = try {
                 mediaSourceBuilder.build(d, settings.maxVideoHeight)
             } catch (e: Exception) {
-                setState(PlayerUiState.Error(e.message ?: tr("Stream unavailable", "Stream non disponibile"), retryable = true))
+                setState(PlayerUiState.Error(e.userMessage(), retryable = true))
                 return@launch
             }
             preferredVideoMime = built.preferredVideoMime

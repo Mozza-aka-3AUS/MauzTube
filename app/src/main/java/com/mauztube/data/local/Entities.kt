@@ -168,6 +168,11 @@ data class AccountCommentEntity(
     val videoTitle: String,
     val text: String,
     val createdAt: Long,
+    /** Perché manca il titolo: "private", "unavailable", "post", o vuoto (video normale). */
+    @androidx.room.ColumnInfo(defaultValue = "") val kind: String = "",
+    /** Autore e indirizzo del post, per i commenti ai post. */
+    @androidx.room.ColumnInfo(defaultValue = "") val owner: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "") val link: String = "",
 )
 
 /** Commenti pubblicati da MauzTube con l'account, con il video a cui si riferiscono. */

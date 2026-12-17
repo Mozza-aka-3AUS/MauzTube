@@ -7,6 +7,8 @@ import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import com.mauztube.util.Format
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
@@ -18,7 +20,7 @@ import org.schabi.newpipe.extractor.stream.VideoStream
 
 /**
  * Unico punto di conversione NewPipe → dominio. Restituisce `null` per tutto ciò che non
- * deve esistere nell'app: Shorts (vedi [ShortsFilter]) e tipi non supportati (playlist).
+ * deve esistere nell'app: Shorts (vedi [ShortsFilter]) e tipi non supportati (mix infiniti).
  */
 object ContentMapper {
 
@@ -28,9 +30,13 @@ object ContentMapper {
     fun mapVideos(items: List<InfoItem>, aggressiveShorts: Boolean): List<VideoItem> =
         items.mapNotNull { map(it, aggressiveShorts) as? VideoItem }
 
+    fun mapPlaylists(items: List<InfoItem>): List<PlaylistItem> =
+        items.mapNotNull { (it as? PlaylistInfoItem)?.toPlaylist() }
+
     fun map(item: InfoItem, aggressiveShorts: Boolean): ContentItem? = when (item) {
         is StreamInfoItem -> if (ShortsFilter.isShort(item, aggressiveShorts)) null else item.toVideo()
         is ChannelInfoItem -> item.toChannel()
+        is PlaylistInfoItem -> item.toPlaylist()
         else -> null
     }
 
@@ -51,6 +57,19 @@ object ContentMapper {
             }.getOrNull(),
             isLive = streamType == StreamType.LIVE_STREAM || streamType == StreamType.AUDIO_LIVE_STREAM,
             uploaderAvatarUrl = uploaderAvatars.bestUrl(),
+        )
+    }
+
+    private fun PlaylistInfoItem.toPlaylist(): PlaylistItem? {
+        val id = url.substringAfter("list=", "").substringBefore('&')
+        // "RD…" = mix generati al volo, senza fine: non sono playlist di qualcuno.
+        if (id.isEmpty() || id.startsWith("RD")) return null
+        return PlaylistItem(
+            id = id,
+            title = name,
+            uploaderName = uploaderName.orEmpty(),
+            thumbnailUrl = thumbnails.bestUrl(),
+            countText = streamCount.takeIf { it >= 0 }?.let(Format::videos),
         )
     }
 

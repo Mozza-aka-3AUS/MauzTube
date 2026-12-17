@@ -69,6 +69,7 @@ class HomeViewModel @Inject constructor(
     val profile = accountProfile.profile
 
     val loggedIn: StateFlow<Boolean> = account.loggedIn
+    val hasSession: StateFlow<Boolean> = account.hasSession
 
     private val _source = MutableStateFlow(HomeSource.LOCAL)
     val source: StateFlow<HomeSource> = _source
@@ -158,6 +159,7 @@ fun HomeScreen(
     onVideo: (String) -> Unit,
     onChannel: (String) -> Unit,
     onLogin: () -> Unit,
+    onAccounts: () -> Unit,
     onSearch: () -> Unit,
     scrollToTop: Flow<Unit>,
     modifier: Modifier = Modifier,
@@ -176,9 +178,16 @@ fun HomeScreen(
     val hasSignals by vm.hasSignals.collectAsStateWithLifecycle()
     val loggedIn by vm.loggedIn.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
+    val hasSession by vm.hasSession.collectAsStateWithLifecycle()
 
     if (!loggedIn && hasSignals == false && state.items.isEmpty() && !state.loading) {
         Onboarding(onSearch, onLogin, modifier)
+        // Sessione scaduta: da qui si deve poter passare a un altro account, nel solito punto.
+        profile?.let { p ->
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.TopEnd,
+            ) { com.mauztube.ui.account.AccountButton(p, onClick = onAccounts) }
+        }
         return
     }
 
@@ -187,8 +196,6 @@ fun HomeScreen(
         onRefresh = vm::refresh,
         modifier = modifier.fillMaxSize(),
     ) {
-        // Passando sotto la barra in alto le copertine restano con gli angoli arrotondati.
-        androidx.compose.runtime.CompositionLocalProvider(com.mauztube.ui.components.LocalRoundUnderBar provides listState) {
         ContentList(
             state = state,
             onVideo = { onVideo(it.id) },
@@ -216,27 +223,20 @@ fun HomeScreen(
                                 )
                             },
                         )
-                        // A destra: l'accesso, oppure nome e foto dell'account collegato.
-                        if (!loggedIn) {
-                            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        // A destra: l'accesso, oppure l'account in uso (tocco: cambia account).
+                        if (!hasSession) {
+                            if (profile == null) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                             TextButton(onClick = onLogin) { Text(tr("Sign in", "Accedi")) }
                         }
                         profile?.let { p ->
-                            Text(
-                                p.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                modifier = Modifier.weight(1f),
-                            )
-                            com.mauztube.ui.components.Avatar(p.avatarUrl, p.name, 32)
+                            androidx.compose.foundation.layout.Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                com.mauztube.ui.account.AccountButton(p, onClick = onAccounts)
+                            }
                         }
                     }
                 }
             },
         )
-        }
     }
 }
 
@@ -254,7 +254,7 @@ private fun Onboarding(onSearch: () -> Unit, onLogin: () -> Unit, modifier: Modi
         onAction = onSearch,
         modifier = modifier,
     )
-    Row(modifier.fillMaxSize().padding(bottom = 48.dp), verticalAlignment = Alignment.Bottom,
+    Row(modifier.fillMaxSize().padding(bottom = com.mauztube.ui.components.dockAwareBottom(48.dp)), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.Center) {
         TextButton(onClick = onLogin) {
             Text(tr("Sign in with Google", "Accedi con Google"), style = MaterialTheme.typography.labelLarge)

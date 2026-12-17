@@ -1,7 +1,6 @@
 package com.mauztube.ui.mycomments
 
 import android.annotation.SuppressLint
-import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -49,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.mauztube.data.account.AccountManager
+import com.mauztube.data.account.AccountSlots
 import com.mauztube.data.repository.AccountCommentsRepository
 import com.mauztube.data.repository.CommentsRepository
 import com.mauztube.data.repository.CommentsSync
@@ -74,6 +74,7 @@ class MyCommentsViewModel @Inject constructor(
     private val repo: CommentsRepository,
     private val accountComments: AccountCommentsRepository,
     val account: AccountManager,
+    val slots: AccountSlots,
 ) : ViewModel() {
     /** Commenti di MauzTube e dell'account in un solo elenco, dal più recente (null = in lettura). */
     val comments: StateFlow<List<MyComment>?> =
@@ -113,7 +114,7 @@ fun MyCommentsScreen(
             // Dietro l'elenco, coperta: la pagina di Google da cui si leggono i commenti.
             if (loggedIn) {
                 val load = remember { vm.needsUpdate() }
-                if (load) AccountCommentsReader(vm::update)
+                if (load) AccountCommentsReader(vm.slots, vm::update)
             }
             LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 item(key = "status") {
@@ -147,22 +148,42 @@ fun MyCommentsScreen(
 
 @Composable
 private fun CommentRow(c: MyComment, onVideo: (String) -> Unit, onDelete: (Long) -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val playable = c.videoId.isNotEmpty() && c.kind.isEmpty()
+    // Google non dà il titolo dei video privati o rimossi, e i commenti ai post non hanno un video.
+    val about = when (c.kind) {
+        "private" -> tr("Private video", "Video privato")
+        "unavailable" -> tr("Video no longer available", "Video non più disponibile")
+        "post" -> if (c.owner.isNotEmpty()) tr("Post by ${c.owner}", "Post di ${c.owner}") else tr("Post", "Post")
+        else -> null
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = c.videoId.isNotEmpty()) { onVideo(c.videoId) }
+        Modifier.fillMaxWidth()
+            .clickable(enabled = playable || c.link.isNotEmpty()) { if (playable) onVideo(c.videoId) else runCatching { uri.openUri(c.link) } }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        if (c.videoId.isNotEmpty()) {
+        if (playable) {
             Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                 com.mauztube.ui.components.VideoCover(c.thumbnailUrl, c.videoId, Modifier.fillMaxSize())
             }
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            if (c.videoTitle.isNotBlank()) {
+            if (c.videoTitle.isNotBlank() && about == null) {
                 Text(c.videoTitle, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else if (about != null) {
+                Text(about, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(c.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            // Commenti lunghi: un tocco sul testo li mostra per intero.
+            var expanded by remember(c.key) { mutableStateOf(false) }
+            var cut by remember(c.key) { mutableStateOf(false) }
+            Text(
+                c.text, style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) cut = it.hasVisualOverflow },
+                modifier = Modifier.padding(top = 4.dp).then(if (cut || expanded) Modifier.clickable { expanded = !expanded } else Modifier),
+            )
             if (c.createdAt > 0) {
                 Text(Format.date(c.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
@@ -180,7 +201,7 @@ private fun CommentRow(c: MyComment, onVideo: (String) -> Unit, onDelete: (Long)
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AccountCommentsReader(update: suspend (read: suspend () -> String?) -> Unit) {
+private fun AccountCommentsReader(slots: AccountSlots, update: suspend (read: suspend () -> String?) -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
     var done by remember { mutableStateOf(false) }
     if (done) return
@@ -188,6 +209,7 @@ private fun AccountCommentsReader(update: suspend (read: suspend () -> String?) 
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
+                slots.bind(this)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.blockNetworkImage = true
@@ -222,7 +244,7 @@ private fun AccountCommentsReader(update: suspend (read: suspend () -> String?) 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun AccountWebScreen(title: String, url: String, onBack: () -> Unit) {
+fun AccountWebScreen(title: String, url: String, onBack: () -> Unit, vm: MyCommentsViewModel = hiltViewModel()) {
     var loading by remember { mutableStateOf(true) }
     Scaffold(
         topBar = {
@@ -239,9 +261,10 @@ fun AccountWebScreen(title: String, url: String, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        vm.slots.bind(this)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        CookieManager.getInstance().setAcceptCookie(true)
+                        vm.slots.cookies()?.setAcceptCookie(true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView, url: String) { loading = false }
                         }

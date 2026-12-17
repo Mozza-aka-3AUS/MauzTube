@@ -67,6 +67,7 @@ import com.mauztube.ui.navigation.PlayerRoute
 import com.mauztube.ui.theme.AppIcons
 import com.mauztube.util.Format
 import com.mauztube.util.tr
+import com.mauztube.util.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,7 +140,7 @@ class CommentsViewModel @Inject constructor(
                     next = p.first.loadNext
                     _ui.value = CommentsUi(disabled = p.disabled, count = p.count, items = arrange(p.first.items), canLoadMore = next != null)
                 }
-                .onFailure { _ui.value = CommentsUi(error = it.message ?: it.javaClass.simpleName) }
+                .onFailure { _ui.value = CommentsUi(error = it.userMessage()) }
         }
     }
 
@@ -180,7 +181,7 @@ class CommentsViewModel @Inject constructor(
                 val ui = _ui.value
                 _ui.value = ui.copy(items = arrange(ui.items), count = if (ui.count > 0) ui.count - 1 else ui.count)
             }
-            onResult(result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName })
+            onResult(result.exceptionOrNull()?.let { it.userMessage() })
         }
     }
 
@@ -354,7 +355,7 @@ private fun CommentRow(c: CommentItem, indent: Boolean, deleting: Boolean = fals
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.author, style = MaterialTheme.typography.labelMedium, fontWeight = if (c.byChannelOwner) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                Text("  ${c.date}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text("  ${com.mauztube.util.YouTubeText.date(c.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 if (c.pinned) Text("  📌", style = MaterialTheme.typography.labelSmall)
                 if (c.mine) {
                     Text(

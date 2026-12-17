@@ -1,0 +1,1 @@
+Several Google accounts: tap your name in Home to switch; their data stays separate. Public playlists and filters in search. Channels with Videos, Live, Playlists and Collections tabs. "Play next" in the video menu. Player: previous and next replace the 10 s buttons (double tap still works). Fixed titles in "Your comments". More complete Italian translation.

@@ -193,6 +193,9 @@ interface RatingDao {
 
 @Dao
 interface DownloadDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM download WHERE status IN ('QUEUED', 'RUNNING'))")
+    suspend fun hasPending(): Boolean
+
     @Query("SELECT * FROM download ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<DownloadEntity>>
 

@@ -184,6 +184,7 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
     val loggedIn by app.account.loggedIn.collectAsStateWithLifecycle()
     val incognito by app.account.incognito.collectAsStateWithLifecycle()
     var queueOpen by remember { mutableStateOf(false) }
+    var accountsOpen by remember { mutableStateOf(false) }
     // "Torna in cima": tasto Home premuto di nuovo o tocco sul logo.
     val homeScrollToTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
@@ -360,11 +361,15 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                 ) {
                     val openChannel: (String) -> Unit = { nav.navigate(ChannelRoute(it)) }
                     val openVideo: (String) -> Unit = { nav.openVideo(it) }
-                    val openLogin: () -> Unit = { nav.navigate(LoginRoute) }
+                    val openPlaylist: (com.mauztube.data.model.PlaylistItem) -> Unit = {
+                        nav.navigate(PlaylistRoute(com.mauztube.ui.playlists.KIND_PUBLIC, it.id, it.title))
+                    }
+                    val openLogin: () -> Unit = { nav.navigate(LoginRoute()) }
 
                     composable<HomeRoute> {
                         HomeScreen(
                             openVideo, openChannel, openLogin,
+                            onAccounts = { accountsOpen = true },
                             onSearch = { nav.navigate(SearchRoute()) },
                             scrollToTop = homeScrollToTop,
                         )
@@ -398,13 +403,13 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                             onBack = { nav.popBackStack() },
                         )
                     }
-                    composable<SettingsRoute> { SettingsScreen(onLogin = openLogin) }
-                    composable<LoginRoute> { LoginScreen(onDone = { nav.popBackStack() }) }
+                    composable<SettingsRoute> { SettingsScreen(onLogin = openLogin, onAccounts = { accountsOpen = true }) }
+                    composable<LoginRoute> { LoginScreen(onDone = { nav.popBackStack() }, add = it.toRoute<LoginRoute>().add) }
                     composable<SearchRoute> {
-                        SearchScreen(onBack = { nav.popBackStack() }, onVideo = openVideo, onChannel = openChannel)
+                        SearchScreen(onBack = { nav.popBackStack() }, onVideo = openVideo, onChannel = openChannel, onPlaylist = openPlaylist)
                     }
                     composable<ChannelRoute> {
-                        ChannelScreen(onBack = { nav.popBackStack() }, onVideo = openVideo)
+                        ChannelScreen(onBack = { nav.popBackStack() }, onVideo = openVideo, onPlaylist = openPlaylist)
                     }
                     composable<PlayerRoute> {
                         PlayerScreen(
@@ -465,6 +470,10 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
             }
         }
 
+        if (accountsOpen) com.mauztube.ui.account.AccountsSheet(
+            onAdd = { accountsOpen = false; nav.navigate(LoginRoute(add = true)) },
+            onDismiss = { accountsOpen = false },
+        )
         if (queueOpen) QueueSheet(app.playback, onDismiss = { queueOpen = false })
         SaveToPlaylistDialog(app)
 
@@ -480,7 +489,7 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
         // Primo avvio: scelta tra account Google e uso locale.
         if (onboardingDone == false && !loggedIn) {
             OnboardingScreen(
-                onGoogle = { app.completeOnboarding(); nav.navigate(LoginRoute) },
+                onGoogle = { app.completeOnboarding(); nav.navigate(LoginRoute()) },
                 onLocal = { app.completeOnboarding() },
             )
         }

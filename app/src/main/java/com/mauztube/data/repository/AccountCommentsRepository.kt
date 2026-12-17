@@ -43,6 +43,10 @@ data class MyComment(
     val createdAt: Long,
     /** Presente solo se il commento esiste unicamente nel registro di MauzTube. */
     val localId: Long?,
+    /** "private", "unavailable", "post" o vuoto: vedi [AccountCommentEntity.kind]. */
+    val kind: String = "",
+    val owner: String = "",
+    val link: String = "",
 )
 
 /** Unisce i due elenchi: un commento inviato da MauzTube e presente anche nell'account vale uno. */
@@ -58,7 +62,7 @@ fun mergeComments(mine: List<MyCommentEntity>, account: List<AccountCommentEntit
         val twin = if (i >= 0) left.removeAt(i) else null
         MyComment("m${m.id}", m.videoId, m.videoTitle, m.thumbnailUrl, m.text, m.createdAt, m.id.takeIf { twin == null })
     }
-    return (local + left.map { MyComment("a${it.id}", it.videoId, it.videoTitle, null, it.text, it.createdAt, null) })
+    return (local + left.map { MyComment("a${it.id}", it.videoId, it.videoTitle, null, it.text, it.createdAt, null, it.kind, it.owner, it.link) })
         .sortedByDescending { it.createdAt }
 }
 
@@ -71,6 +75,7 @@ fun mergeComments(mine: List<MyCommentEntity>, account: List<AccountCommentEntit
 class AccountCommentsRepository @Inject constructor(
     private val dao: AccountCommentDao,
     private val account: AccountManager,
+    private val slots: com.mauztube.data.account.AccountSlots,
     @ApplicationContext private val context: Context,
     @ApplicationScope scope: CoroutineScope,
 ) {
@@ -79,7 +84,7 @@ class AccountCommentsRepository @Inject constructor(
     private val _sync = MutableStateFlow(CommentsSync.IDLE)
     val sync: StateFlow<CommentsSync> = _sync
 
-    private val prefs by lazy { context.getSharedPreferences("account_comments", Context.MODE_PRIVATE) }
+    private val prefs by lazy { context.getSharedPreferences("account_comments" + slots.suffix, Context.MODE_PRIVATE) }
     private var updatedAt = 0L
 
     init {
@@ -142,7 +147,8 @@ class AccountCommentsRepository @Inject constructor(
 
     companion object {
         private const val TAG = "AccountComments"
-        private const val LAST_FULL = "lastFull"
+        /** Nome nuovo dalla 1.2.4: forza una rilettura completa (i testi lunghi erano tagliati). */
+        private const val LAST_FULL = "lastFullV2"
         private const val ROUND_MS = 1_000L
         private const val EMPTY_ROUNDS = 25
         private const val QUIET_ROUNDS = 3
@@ -169,7 +175,7 @@ class AccountCommentsRepository @Inject constructor(
                 val at = dateOf(day, s("time"), today, zone) ?: last?.let { it - 1 } ?: 0L
                 last = at
                 val id = s("lc").ifEmpty { listOf(s("v"), s("text").hashCode(), if (day.isEmpty()) "" else at).joinToString("|") }
-                AccountCommentEntity(id, s("v"), s("title"), s("text"), at)
+                AccountCommentEntity(id, s("v"), s("title"), s("text"), at, s("kind"), s("owner"), s("post"))
             }
         }
 

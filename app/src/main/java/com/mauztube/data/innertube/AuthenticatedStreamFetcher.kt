@@ -27,7 +27,7 @@ import javax.inject.Singleton
 class AgeRestrictedException(message: String) : Exception(message)
 
 /** La decifratura del player JS di YouTube (firma / parametro "n") non è riuscita. */
-class PlayerJsUnsupportedException(cause: Throwable? = null) : Exception("Decifratura player JS non riuscita", cause)
+class PlayerJsUnsupportedException(cause: Throwable? = null) : Exception(tr("YouTube's player has changed: this video can't be opened for now", "Il player di YouTube è cambiato: per ora questo video non si può aprire"), cause)
 
 /**
  * Stream per i video con limite di età (18+), ottenuti CON L'ACCOUNT dell'utente.
@@ -125,7 +125,7 @@ class AuthenticatedStreamFetcher @Inject constructor(
                 throw PlayerJsUnsupportedException(e)
             }
             base.toHttpUrl().newBuilder().setQueryParameter(params["sp"] ?: "signature", sig).build().toString()
-        } ?: throw IOException("Formato senza URL")
+        } ?: throw IOException(tr("This format isn't available", "Questo formato non è disponibile"))
 
         // Parametro anti-throttling "n": senza decifratura corretta googlevideo risponde 403
         // o rallenta a pochi KB/s, quindi un risultato non valido blocca il formato.

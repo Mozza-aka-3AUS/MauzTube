@@ -25,8 +25,8 @@ android {
         applicationId = "com.mauztube"
         minSdk = 24
         targetSdk = 37
-        versionCode = 24
-        versionName = "1.2.3"
+        versionCode = 25
+        versionName = "1.2.4"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -126,6 +126,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    // Profili WebView: una sessione Google separata per ogni account.
+    implementation(libs.androidx.webkit)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

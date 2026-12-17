@@ -26,6 +26,7 @@ import com.mauztube.data.model.VideoDetails
 import com.mauztube.data.repository.YouTubeRepository
 import com.mauztube.download.DownloadRepository.Status
 import com.mauztube.util.tr
+import com.mauztube.util.userMessage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +97,7 @@ class DownloadService : Service() {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            dao.upsert(item.copy(status = Status.FAILED, error = e.message ?: e.javaClass.simpleName))
+            dao.upsert(item.copy(status = Status.FAILED, error = e.userMessage()))
         } finally {
             tmp.deleteRecursively()
         }

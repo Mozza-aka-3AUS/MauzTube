@@ -43,6 +43,7 @@ class PlaylistRepository @Inject constructor(
     private val recommendations: RecommendationRepository,
     private val innerTube: InnerTubeClient,
     @ApplicationContext private val context: Context,
+    private val slots: com.mauztube.data.account.AccountSlots,
 ) {
     val playlists: Flow<List<PlaylistSummary>> = dao.observeSummaries()
 
@@ -149,11 +150,8 @@ class PlaylistRepository @Inject constructor(
 
     // ---- collegamento playlist del telefono ⇄ account ----
 
-    /** All'uscita dall'account: un altro account riceverà le proprie copie delle playlist. */
-    suspend fun forgetAccountLinks() = withContext(Dispatchers.IO) { links.edit().clear().apply() }
-
     private val syncLock = Mutex()
-    private val links by lazy { context.getSharedPreferences("playlist_links", Context.MODE_PRIVATE) }
+    private val links by lazy { context.getSharedPreferences("playlist_links" + slots.suffix, Context.MODE_PRIVATE) }
 
     private suspend fun linkOf(localId: Long): String? =
         if (!account.loggedIn.value) null

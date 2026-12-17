@@ -163,7 +163,7 @@ fun PlaylistsScreen(
             }
         }
         items(local, key = { "l${it.id}" }) { p ->
-            PlaylistRow(p.name, tr("${p.count} videos", "${p.count} video"), p.cover, AppIcons.PlaylistPlay) {
+            PlaylistRow(p.name, com.mauztube.util.Format.videos(p.count.toLong()), p.cover, AppIcons.PlaylistPlay) {
                 onOpen(KIND_LOCAL, p.id.toString(), p.name)
             }
         }

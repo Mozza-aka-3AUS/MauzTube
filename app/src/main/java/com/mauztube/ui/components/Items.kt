@@ -63,12 +63,14 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mauztube.data.model.ChannelItem
 import com.mauztube.data.model.ContentItem
+import com.mauztube.data.model.PlaylistItem
 import com.mauztube.data.model.VideoItem
 import com.mauztube.data.model.VideoPreviews
 import com.mauztube.ui.theme.AppIcons
 import com.mauztube.ui.theme.BrandRed
 import com.mauztube.util.Format
 import com.mauztube.util.Share
+import com.mauztube.util.YouTubeText
 
 private val ThumbRadius = 12.dp
 private val ThumbShape = RoundedCornerShape(ThumbRadius)
@@ -79,7 +81,10 @@ private val CardVerticalPadding = 8.dp
  * Lista in cui le copertine, scorrendo sotto la barra in alto, restano con gli angoli superiori
  * arrotondati invece di essere tagliate dritte. Null = taglio normale.
  */
-val LocalRoundUnderBar = androidx.compose.runtime.staticCompositionLocalOf<LazyListState?> { null }
+private val LocalRoundUnderBar = androidx.compose.runtime.staticCompositionLocalOf<LazyListState?> { null }
+
+/** Chiave della riga che resta fissata in cima a una lista (stickyHeader). */
+const val PINNED_ROW_KEY = "pinned-row"
 
 /** Rettangolo arrotondato a cui la barra ha già coperto i primi [covered] pixel. */
 private data class CoveredThumbShape(val covered: Float) : androidx.compose.ui.graphics.Shape {
@@ -106,7 +111,10 @@ private fun Modifier.clipThumb(key: Any): Modifier {
         androidx.compose.runtime.derivedStateOf {
             val info = list.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.key == key }
-            if (item == null) 0 else (info.viewportStartOffset - item.offset).coerceAtLeast(0)
+            // Una riga fissata in cima (le schede del canale) copre la lista come la barra.
+            val pinned = info.visibleItemsInfo.firstOrNull { it.key == PINNED_ROW_KEY }
+            val edge = maxOf(info.viewportStartOffset, pinned?.let { it.offset + it.size } ?: Int.MIN_VALUE)
+            if (item == null) 0 else (edge - item.offset).coerceAtLeast(0)
         }
     }
     return graphicsLayer {
@@ -201,10 +209,12 @@ private fun VideoInfo(video: VideoItem, extraLine: String?, showQueueButton: Boo
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val views = video.viewText ?: Format.views(video.viewCount)
-            val meta = listOf(video.uploaderName, views, video.textualUploadDate.orEmpty())
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
+            val meta = remember(video) {
+                val views = video.viewText?.let(YouTubeText::views) ?: Format.views(video.viewCount)
+                listOf(video.uploaderName, views, YouTubeText.date(video.textualUploadDate.orEmpty()))
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            }
             Row(Modifier.padding(top = if (showAvatar) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Schermi larghi: foto piccola accanto al nome (sui telefoni è a sinistra del titolo).
                 if (!showAvatar) {
@@ -285,6 +295,11 @@ fun VideoMenu(video: VideoItem) {
                 )
             }
             if (actions != null) {
+                DropdownMenuItem(
+                    text = { Text(tr("Play next", "Riproduci dopo")) },
+                    leadingIcon = { Icon(AppIcons.PlayNext, null) },
+                    onClick = { open = false; actions.playNext(video) },
+                )
                 DropdownMenuItem(
                     text = { Text(tr("Add to queue", "Aggiungi alla coda")) },
                     leadingIcon = { Icon(AppIcons.AddToQueue, null) },
@@ -381,6 +396,48 @@ fun ChannelRow(channel: ChannelItem, onClick: () -> Unit) {
     }
 }
 
+/** Playlist pubblica: copertina a sinistra con il numero di video, titolo e autore. */
+@Composable
+fun PlaylistCard(playlist: PlaylistItem, onClick: () -> Unit) {
+    val screenW = windowSize().widthDp
+    val wide = screenW >= 600f
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(interactionSource = null, indication = PressScaleIndication, onClick = onClick)
+            .padding(horizontal = if (wide) 16.dp else 12.dp, vertical = CardVerticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.width(if (wide) (screenW * 0.32f).coerceIn(220f, 360f).dp else 160.dp).aspectRatio(16f / 9f)
+                .clipThumb(playlist.url).background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            VideoCover(playlist.thumbnailUrl, null, Modifier.fillMaxSize())
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(AppIcons.Queue, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                playlist.countText?.let { Text(it, color = Color.White, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(playlist.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(playlist.kind ?: tr("Playlist", "Playlist"), playlist.uploaderName).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
 // ---------------- Stati di caricamento ----------------
 
 /** Scheletro animato: dà subito la forma della pagina mentre i dati arrivano. */
@@ -453,6 +510,7 @@ fun ContentList(
     state: ListUiState<out ContentItem>,
     onVideo: (VideoItem) -> Unit,
     onChannel: (ChannelItem) -> Unit,
+    onPlaylist: (PlaylistItem) -> Unit = {},
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
@@ -463,13 +521,17 @@ fun ContentList(
     if (state.items.isEmpty()) {
         when {
             state.loading -> if (header != null) {
-                LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
+                LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                     header()
                     item { SkeletonList(Modifier.height(900.dp), count = 3) }
                 }
             } else SkeletonList(modifier)
+            state.error != null && header != null -> LazyColumn(modifier.fillMaxSize(), state = listState) {
+                header()
+                item { MessageView(tr("Error: ${state.error}", "Errore: ${state.error}"), Modifier.height(240.dp), onAction = onRetry) }
+            }
             state.error != null -> MessageView(tr("Error: ${state.error}", "Errore: ${state.error}"), modifier, onAction = onRetry)
-            header != null -> LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
+            header != null -> LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                 header()
                 item { MessageView(emptyMessage, Modifier.height(240.dp)) }
             }
@@ -500,12 +562,15 @@ fun ContentList(
     }
 
     // I risultati compaiono in dissolvenza al posto dello scheletro di caricamento.
+    // Passando sotto la barra in alto le copertine restano con gli angoli arrotondati.
+    androidx.compose.runtime.CompositionLocalProvider(LocalRoundUnderBar provides listState) {
     LazyColumn(modifier.fillMaxSize().appearIn(), state = listState, contentPadding = PaddingValues(bottom = dockAwareBottom(16.dp))) {
         header?.invoke(this)
-        items(state.items, key = { it.url }, contentType = { if (it is VideoItem) 0 else 1 }) { item ->
+        items(state.items, key = { it.url }, contentType = { when (it) { is VideoItem -> 0; is ChannelItem -> 1; is PlaylistItem -> 2 } }) { item ->
             when (item) {
                 is VideoItem -> VideoCard(item, onClick = { VideoPreviews.put(item); onVideo(item) })
                 is ChannelItem -> ChannelRow(item, onClick = { onChannel(item) })
+                is PlaylistItem -> PlaylistCard(item, onClick = { onPlaylist(item) })
             }
         }
         if (state.loading) {
@@ -519,5 +584,6 @@ fun ContentList(
                 }
             }
         }
+    }
     }
 }

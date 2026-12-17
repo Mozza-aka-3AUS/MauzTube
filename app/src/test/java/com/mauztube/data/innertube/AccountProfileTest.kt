@@ -13,10 +13,10 @@ class AccountProfileTest {
     fun nameAndPhoto() {
         val p = parse(
             """{"actions":[{"openPopupAction":{"popup":{"multiPageMenuRenderer":{"header":{"activeAccountHeaderRenderer":{
-               "accountName":{"simpleText":"Nome Prova"},
+               "accountName":{"simpleText":"Nome Prova"},"channelHandle":{"simpleText":"@prova"},
                "accountPhoto":{"thumbnails":[{"url":"https://yt3.ggpht.com/x=s108-c-k","width":108,"height":108}]}}}}}}}]}"""
         )
-        assertEquals("Nome Prova" to "https://yt3.ggpht.com/x=s108-c-k", p)
+        assertEquals(InnerTubeParser.AccountInfo("Nome Prova", "https://yt3.ggpht.com/x=s108-c-k", "@prova"), p)
     }
 
     @Test

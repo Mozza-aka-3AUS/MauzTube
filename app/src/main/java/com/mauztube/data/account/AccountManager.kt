@@ -1,6 +1,5 @@
 package com.mauztube.data.account
 
-import android.util.Log
 import android.webkit.CookieManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,13 +16,10 @@ import javax.inject.Singleton
  * I cookie restano nel CookieManager di sistema (persistente e cifrato a riposo dal sistema).
  */
 @Singleton
-class AccountManager @Inject constructor() {
+class AccountManager @Inject constructor(private val slots: AccountSlots) {
 
-    private val cookies: CookieManager? by lazy {
-        runCatching { CookieManager.getInstance() }
-            .onFailure { Log.w(TAG, "WebView non disponibile", it) }
-            .getOrNull()
-    }
+    /** Cookie del solo account in uso (vedi [AccountSlots]). */
+    private val cookies: CookieManager? by lazy { slots.cookies() }
 
     /** C'è una sessione Google salvata sul dispositivo. */
     private val _hasSession = MutableStateFlow(false)
@@ -43,7 +39,7 @@ class AccountManager @Inject constructor() {
     init { refresh() }
 
     fun refresh() {
-        _hasSession.value = cookieMap()[SAPISID] != null || cookieMap()[SAPISID_3P] != null
+        _hasSession.value = hasSession(cookieHeader())
         _loggedIn.value = _hasSession.value && !_incognito.value
     }
 
@@ -62,25 +58,7 @@ class AccountManager @Inject constructor() {
     }
 
     /** Header di autenticazione InnerTube, o mappa vuota se non loggato. */
-    fun authHeaders(origin: String = ORIGIN): Map<String, String> {
-        if (_incognito.value) return emptyMap()
-        val map = cookieMap()
-        val cookie = cookieHeader() ?: return emptyMap()
-        val ts = System.currentTimeMillis() / 1000
-        val parts = buildList {
-            (map[SAPISID] ?: map[SAPISID_3P])?.let { add("SAPISIDHASH ${ts}_${sha1("$ts $it $origin")}") }
-            map[SAPISID_1P]?.let { add("SAPISID1PHASH ${ts}_${sha1("$ts $it $origin")}") }
-            map[SAPISID_3P]?.let { add("SAPISID3PHASH ${ts}_${sha1("$ts $it $origin")}") }
-        }
-        if (parts.isEmpty()) return emptyMap()
-        return mapOf(
-            "Cookie" to cookie,
-            "Authorization" to parts.joinToString(" "),
-            "X-Goog-AuthUser" to "0",
-            "X-Origin" to origin,
-            "Origin" to origin,
-        )
-    }
+    fun authHeaders(): Map<String, String> = if (_incognito.value) emptyMap() else headersFor(cookieHeader())
 
     /**
      * Login alternativo per quando Google rifiuta il WebView: incolla l'header Cookie
@@ -104,21 +82,42 @@ class AccountManager @Inject constructor() {
         _loggedIn.value = false
     }
 
-    private fun cookieMap(): Map<String, String> =
-        cookieHeader().orEmpty().split(';').mapNotNull {
-            val i = it.indexOf('=')
-            if (i <= 0) null else it.substring(0, i).trim() to it.substring(i + 1).trim()
-        }.toMap()
-
-    private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-
     companion object {
-        private const val TAG = "AccountManager"
         const val YT_URL = "https://www.youtube.com"
         const val ORIGIN = "https://www.youtube.com"
         private const val SAPISID = "SAPISID"
         private const val SAPISID_1P = "__Secure-1PAPISID"
         private const val SAPISID_3P = "__Secure-3PAPISID"
+
+        /** Header di autenticazione per i cookie indicati, o mappa vuota se non c'è una sessione. */
+        fun headersFor(cookie: String?): Map<String, String> {
+            if (cookie.isNullOrBlank()) return emptyMap()
+            val map = parse(cookie)
+            val ts = System.currentTimeMillis() / 1000
+            val parts = buildList {
+                (map[SAPISID] ?: map[SAPISID_3P])?.let { add("SAPISIDHASH ${ts}_${sha1("$ts $it $ORIGIN")}") }
+                map[SAPISID_1P]?.let { add("SAPISID1PHASH ${ts}_${sha1("$ts $it $ORIGIN")}") }
+                map[SAPISID_3P]?.let { add("SAPISID3PHASH ${ts}_${sha1("$ts $it $ORIGIN")}") }
+            }
+            if (parts.isEmpty()) return emptyMap()
+            return mapOf(
+                "Cookie" to cookie,
+                "Authorization" to parts.joinToString(" "),
+                "X-Goog-AuthUser" to "0",
+                "X-Origin" to ORIGIN,
+                "Origin" to ORIGIN,
+            )
+        }
+
+        fun hasSession(cookie: String?): Boolean = parse(cookie).let { it[SAPISID] != null || it[SAPISID_3P] != null }
+
+        private fun parse(cookie: String?): Map<String, String> =
+            cookie.orEmpty().split(';').mapNotNull {
+                val i = it.indexOf('=')
+                if (i <= 0) null else it.substring(0, i).trim() to it.substring(i + 1).trim()
+            }.toMap()
+
+        private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray())
+            .joinToString("") { "%02x".format(it) }
     }
 }

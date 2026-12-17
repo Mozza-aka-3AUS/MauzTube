@@ -336,7 +336,7 @@ private fun Details(
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(d.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    listOf(Format.views(d.viewCount), d.uploadedAtMillis?.let(Format::date) ?: d.textualUploadDate.orEmpty())
+                    listOf(Format.views(d.viewCount), d.uploadedAtMillis?.let(Format::date) ?: com.mauztube.util.YouTubeText.date(d.textualUploadDate.orEmpty()))
                         .filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -455,7 +455,7 @@ private fun FullscreenInfo(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(d.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    listOf(Format.views(d.viewCount), d.uploadedAtMillis?.let(Format::date) ?: d.textualUploadDate.orEmpty())
+                    listOf(Format.views(d.viewCount), d.uploadedAtMillis?.let(Format::date) ?: com.mauztube.util.YouTubeText.date(d.textualUploadDate.orEmpty()))
                         .filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

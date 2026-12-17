@@ -33,6 +33,20 @@ data class ChannelItem(
     val description: String?,
 ) : ContentItem
 
+/** Playlist pubblica (ricerca, pagina di un canale): si apre per ID come quelle dei link. */
+data class PlaylistItem(
+    val id: String,
+    val title: String,
+    val uploaderName: String,
+    val thumbnailUrl: String?,
+    /** "24 video", "110 puntate"… null se sconosciuto. */
+    val countText: String?,
+    /** Tipo di raccolta (podcast, corso…), se non è una semplice playlist. */
+    val kind: String? = null,
+) : ContentItem {
+    override val url: String get() = "https://www.youtube.com/playlist?list=$id"
+}
+
 /**
  * Una pagina di risultati. [loadNext] incapsula il cursore di paginazione di NewPipe
  * (Page + LinkHandler) senza esporlo agli strati superiori.
@@ -43,6 +57,8 @@ class Paged<T>(
 )
 
 data class ChannelDetails(
+    /** ID YouTube (UC…). */
+    val id: String,
     val url: String,
     val name: String,
     val avatarUrl: String?,
@@ -50,6 +66,9 @@ data class ChannelDetails(
     val subscriberCount: Long,
     val description: String?,
     val videos: Paged<VideoItem>,
+    /** Altre schede del canale, caricate solo se aperte; null se il canale non le ha. */
+    val live: (suspend () -> Paged<VideoItem>)? = null,
+    val playlists: (suspend () -> Paged<PlaylistItem>)? = null,
 )
 
 data class VideoDetails(

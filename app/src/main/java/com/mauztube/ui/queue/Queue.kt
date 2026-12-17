@@ -92,7 +92,7 @@ fun QueueBar(manager: PlaybackManager, onOpen: () -> Unit, modifier: Modifier = 
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        tr("Queue · ${queue.size} videos", "Coda · ${queue.size} video"),
+                        tr("Queue", "Coda") + " · " + Format.videos(queue.size.toLong()),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Text(

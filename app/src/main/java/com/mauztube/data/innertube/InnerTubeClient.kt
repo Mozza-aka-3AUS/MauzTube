@@ -139,7 +139,10 @@ class InnerTubeClient @Inject constructor(
     private suspend fun post(
         endpoint: String,
         body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
-    ): JsonObject = withContext(Dispatchers.IO) { postAs(webClient(), endpoint, body) }
+    ): JsonObject = withContext(Dispatchers.IO) { postAs(webClient(), endpoint, body = body) }
+
+    /** Menu profilo (nome e foto) dell'account a cui appartengono gli header [auth]. */
+    suspend fun accountMenu(auth: Map<String, String>): JsonObject = postAs(webClient(), "account/account_menu", auth) {}
 
     private fun webClient() = ClientSpec(
         name = "WEB",
@@ -149,13 +152,23 @@ class InnerTubeClient @Inject constructor(
         extraClient = mapOf("platform" to "DESKTOP"),
     )
 
+    /** Pagina pubblica, chiesta senza account: vale anche per chi non ha fatto l'accesso. */
+    suspend fun browsePublic(browseId: String? = null, params: String? = null, continuation: String? = null): JsonObject =
+        postAs(webClient(), "browse", otherAccount = NO_ACCOUNT) {
+            browseId?.let { put("browseId", it) }
+            params?.let { put("params", it) }
+            continuation?.let { put("continuation", it) }
+        }
+
     suspend fun postAs(
         client: ClientSpec,
         endpoint: String,
+        /** Header di un altro account (es. appena aggiunto); null = quello in uso. */
+        otherAccount: Map<String, String>? = null,
         body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
     ): JsonObject = withContext(Dispatchers.IO) {
-        val auth = account.authHeaders()
-        if (auth.isEmpty()) throw NotLoggedInException()
+        val auth = otherAccount ?: account.authHeaders()
+        if (auth.isEmpty() && otherAccount !== NO_ACCOUNT) throw NotLoggedInException()
 
         val locale = NewPipe.getPreferredLocalization()
         val country = NewPipe.getPreferredContentCountry()
@@ -185,14 +198,19 @@ class InnerTubeClient @Inject constructor(
             .build()
 
         http.newCall(request).execute().use { r ->
-            account.storeResponseCookies(r.headers("Set-Cookie"))
+            // Mai mescolare i cookie di un altro account con quelli dell'account in uso.
+            if (otherAccount == null) account.storeResponseCookies(r.headers("Set-Cookie"))
             if (r.code == 401 || r.code == 403) {
-                account.refresh()
+                if (otherAccount == null) account.refresh()
                 throw IOException(tr("Google session is no longer valid (HTTP ${r.code}): please sign in again", "Sessione Google non valida (HTTP ${r.code}): rifai l'accesso"))
             }
             if (!r.isSuccessful) throw IOException("InnerTube $endpoint HTTP ${r.code}")
             json.parseToJsonElement(r.body.string()).jsonObject
         }
+    }
+
+    private companion object {
+        val NO_ACCOUNT: Map<String, String> = HashMap()
     }
 
     /** GET semplice (pagine di configurazione dei client). */

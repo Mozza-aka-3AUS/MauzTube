@@ -34,6 +34,12 @@ class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
 
+    /** Testi della notifica nella lingua dell'app, non in quella del telefono. */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        com.mauztube.util.I18n.init(newBase)
+        super.attachBaseContext(com.mauztube.util.I18n.wrap(newBase))
+    }
+
     override fun onCreate() {
         super.onCreate()
         val openApp = PendingIntent.getActivity(

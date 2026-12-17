@@ -1,5 +1,6 @@
 package com.mauztube.download
 
+import com.mauztube.util.tr
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -87,7 +88,7 @@ object Muxer {
                     }
                 }
             }
-            if (extractors.isEmpty()) throw IOException("Nessuna traccia da unire")
+            if (extractors.isEmpty()) throw IOException(tr("The download has no audio or video", "Il download non contiene audio né video"))
             muxer.start()
             val buf = ByteBuffer.allocate(2 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()

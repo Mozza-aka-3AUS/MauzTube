@@ -109,6 +109,63 @@ object InnerTubeParser {
         return out.values.filter { it.playlistId != "WL" && it.playlistId != "LL" }.toList()
     }
 
+    /** Schede di un canale: ultima parte dell'indirizzo ("podcasts", "courses"…) → parametri della richiesta. */
+    fun channelTabs(root: JsonElement): Map<String, String> =
+        root.findAll("tabRenderer").mapNotNull { t ->
+            val endpoint = t.obj("endpoint") ?: return@mapNotNull null
+            val name = endpoint.findAll("webCommandMetadata").firstNotNullOfOrNull { it.str("url") }?.substringAfterLast('/')
+            val params = endpoint.obj("browseEndpoint")?.str("params")
+            if (name == null || params == null) null else name to params
+        }.toMap()
+
+    /** Podcast, corsi, programmi e uscite di un canale: tutti sono playlist con una veste propria. */
+    fun parseCollections(root: JsonElement): Pair<List<PlaylistRef>, String?> {
+        val out = LinkedHashMap<String, PlaylistRef>()
+        fun add(id: String?, title: String?, thumb: String?, count: String?) {
+            if (id != null && title != null) out.putIfAbsent(id, PlaylistRef(id, title, thumb, count))
+        }
+        root.findAll("lockupViewModel").forEach { l ->
+            val type = l.str("contentType").orEmpty()
+            if (NOT_COLLECTIONS.any(type::endsWith)) return@forEach
+            add(
+                l.str("contentId"), l.obj("metadata")?.obj("lockupMetadataViewModel")?.obj("title")?.str("content"),
+                bestThumb(l.obj("contentImage").findAll("image").firstOrNull()?.arr("sources")),
+                l.obj("contentImage").findAll("thumbnailBadgeViewModel").firstNotNullOfOrNull { it.str("text") },
+            )
+        }
+        root.findAll("playlistRenderer").forEach { p ->
+            add(
+                p.str("playlistId"), p.obj("title")?.text(),
+                bestThumb((p.arr("thumbnails")?.firstOrNull() as? JsonObject)?.arr("thumbnails")),
+                p.str("videoCount")?.toLongOrNull()?.let(com.mauztube.util.Format::videos),
+            )
+        }
+        root.findAll("gridShowRenderer").forEach { s ->
+            add(
+                s.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")?.takeIf { it.startsWith("VL") }?.drop(2),
+                s.obj("title")?.text(),
+                bestThumb(s.obj("thumbnailRenderer").findAll("thumbnail").firstOrNull()?.arr("thumbnails")),
+                s.findAll("thumbnailOverlayBottomPanelRenderer").firstNotNullOfOrNull { it.obj("text")?.text() },
+            )
+        }
+        return out.values.toList() to root.findAll("continuationItemRenderer").firstNotNullOfOrNull(::continuationOf)
+    }
+
+    /** Sezioni di video che il creator ha composto sulla pagina principale del suo canale. */
+    fun parseFeaturedCollections(home: JsonElement): List<PlaylistRef> =
+        home.findAll("shelfRenderer").mapNotNull { s ->
+            val id = s.obj("endpoint")?.obj("browseEndpoint")?.str("browseId")?.takeIf { it.startsWith("VL") }?.drop(2)
+            // "UU…" = elenchi automatici (es. video riservati agli abbonati).
+            if (id == null || id.startsWith("UU")) return@mapNotNull null
+            val title = s.obj("title")?.text() ?: return@mapNotNull null
+            val content = s.obj("content")
+            val thumb = content.findAll("image").firstOrNull()?.arr("sources")
+                ?: content.findAll("thumbnail").firstOrNull()?.arr("thumbnails")
+            PlaylistRef(id, title, bestThumb(thumb), null)
+        }.distinctBy { it.playlistId }
+
+    private val NOT_COLLECTIONS = listOf("_VIDEO", "_SHORT", "_CHANNEL")
+
     data class PlaylistOption(val playlistId: String, val title: String, val containsVideo: Boolean)
 
     /** Risposta di playlist/get_add_to_playlist: playlist dell'account e presenza del video. */
@@ -137,11 +194,13 @@ object InnerTubeParser {
         return when (found) { "LIKE" -> 1; "DISLIKE" -> -1; "INDIFFERENT" -> 0; else -> null }
     }
 
-    /** Nome e foto dell'account, dal menu profilo del sito (`account/account_menu`). */
-    fun parseAccount(root: JsonElement): Pair<String, String?>? {
+    data class AccountInfo(val name: String, val avatarUrl: String?, val handle: String?)
+
+    /** Nome, foto e @nome dell'account, dal menu profilo del sito (`account/account_menu`). */
+    fun parseAccount(root: JsonElement): AccountInfo? {
         val header = root.findAll("activeAccountHeaderRenderer").firstOrNull() ?: return null
         val name = header.obj("accountName")?.text()?.takeIf { it.isNotBlank() } ?: return null
-        return name to bestThumb(header.obj("accountPhoto")?.arr("thumbnails"))
+        return AccountInfo(name, bestThumb(header.obj("accountPhoto")?.arr("thumbnails")), header.obj("channelHandle")?.text()?.takeIf { it.isNotBlank() })
     }
 
     private fun continuationOf(root: JsonElement): String? =

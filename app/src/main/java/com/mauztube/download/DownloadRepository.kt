@@ -65,6 +65,11 @@ class DownloadRepository @Inject constructor(
         dao.delete(item.id)
     }
 
+    /** All'avvio riprende i download interrotti (es. dal riavvio per il cambio di account). */
+    fun resumeInterrupted() = appScope.launch {
+        if (dao.hasPending()) runCatching { startService() }
+    }
+
     private fun startService() {
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
     }

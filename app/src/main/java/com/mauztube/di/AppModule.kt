@@ -27,6 +27,11 @@ import javax.inject.Singleton
 @Retention(AnnotationRetention.BINARY)
 annotation class MediaHttp
 
+/** Database con i dati comuni a tutti gli account (download, SponsorBlock). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class SharedData
+
 /** Scope che sopravvive ai ViewModel: usato per i salvataggi che non devono essere cancellati. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
@@ -98,21 +103,50 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "mauztube.db")
+    fun provideDatabase(@ApplicationContext context: Context, slots: com.mauztube.data.account.AccountSlots): AppDatabase =
+        openDatabase(context, "mauztube${slots.suffix}.db", slots)
+
+    /**
+     * Dati del telefono e non di un account: download e segmenti SponsorBlock. Stanno sempre nel
+     * database principale, qualunque sia l'account in uso.
+     */
+    @Provides
+    @Singleton
+    @SharedData
+    fun provideSharedDatabase(
+        @ApplicationContext context: Context, slots: com.mauztube.data.account.AccountSlots, db: AppDatabase,
+    ): AppDatabase = if (slots.active.isEmpty()) db else openDatabase(context, "mauztube.db", slots)
+
+    private fun openDatabase(context: Context, name: String, slots: com.mauztube.data.account.AccountSlots): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, name)
             // Mai cancellare i dati negli aggiornamenti: solo in caso di downgrade.
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+            .apply {
+                // Uscita dall'account principale: via i suoi dati, restano quelli del telefono.
+                if (name == "mauztube.db" && slots.wipeMain) addCallback(object : androidx.room.RoomDatabase.Callback() {
+                    override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        ACCOUNT_TABLES.forEach { db.execSQL("DELETE FROM $it") }
+                        slots.mainWiped()
+                    }
+                })
+            }
             .build()
 
+    /** Tabelle con i dati di un account (le altre sono del telefono). */
+    internal val ACCOUNT_TABLES = listOf(
+        "playback_state", "subscription", "watch_later", "cached_video", "playlist_item", "playlist",
+        "rating", "search_history", "my_comment", "account_comment",
+    )
+
     @Provides fun providePlaybackDao(db: AppDatabase): PlaybackDao = db.playbackDao()
-    @Provides fun provideSponsorSegmentDao(db: AppDatabase): SponsorSegmentDao = db.sponsorSegmentDao()
+    @Provides fun provideSponsorSegmentDao(@SharedData db: AppDatabase): SponsorSegmentDao = db.sponsorSegmentDao()
     @Provides fun provideSubscriptionDao(db: AppDatabase): SubscriptionDao = db.subscriptionDao()
     @Provides fun provideWatchLaterDao(db: AppDatabase): WatchLaterDao = db.watchLaterDao()
     @Provides fun provideVideoCacheDao(db: AppDatabase): VideoCacheDao = db.videoCacheDao()
     @Provides fun provideSearchHistoryDao(db: AppDatabase): com.mauztube.data.local.SearchHistoryDao = db.searchHistoryDao()
     @Provides fun provideAccountCommentDao(db: AppDatabase): com.mauztube.data.local.AccountCommentDao = db.accountCommentDao()
     @Provides fun provideMyCommentDao(db: AppDatabase): com.mauztube.data.local.MyCommentDao = db.myCommentDao()
-    @Provides fun provideDownloadDao(db: AppDatabase): com.mauztube.data.local.DownloadDao = db.downloadDao()
+    @Provides fun provideDownloadDao(@SharedData db: AppDatabase): com.mauztube.data.local.DownloadDao = db.downloadDao()
     @Provides fun provideRatingDao(db: AppDatabase): com.mauztube.data.local.RatingDao = db.ratingDao()
     @Provides fun providePlaylistDao(db: AppDatabase): com.mauztube.data.local.PlaylistDao = db.playlistDao()
 }

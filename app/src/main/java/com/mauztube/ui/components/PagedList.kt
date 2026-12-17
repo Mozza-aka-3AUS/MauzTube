@@ -2,6 +2,7 @@ package com.mauztube.ui.components
 
 import com.mauztube.data.model.ContentItem
 import com.mauztube.data.model.Paged
+import com.mauztube.util.userMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +63,7 @@ class PagedListController<T : ContentItem>(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
+            _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
     }
 

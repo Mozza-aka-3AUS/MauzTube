@@ -36,7 +36,7 @@ enum class SponsorCategory(
     INTRO("intro", "Intro", "Intro", "Intro animations or opening sequences", "Animazioni o sigle iniziali"),
     OUTRO("outro", "Outro / End cards", "Outro / Titoli di coda", "End screens, credits", "Schermate finali, crediti"),
     PREVIEW("preview", "Preview / Recap", "Anteprima / Riepilogo", "Recaps or previews", "Recap o anticipazioni"),
-    FILLER("filler", "Filler / Tangents", "Divagazioni", "Non-essential tangents", "Tangenti non essenziali"),
+    FILLER("filler", "Filler / Tangents", "Divagazioni", "Non-essential tangents", "Digressioni non essenziali"),
     MUSIC_OFFTOPIC("music_offtopic", "Music: non-music section", "Musica: parti non musicali", "Only in music videos", "Solo nei video musicali");
 
     /** Calcolati a ogni lettura: seguono la lingua corrente dell'app. */
@@ -91,7 +91,12 @@ data class LastSession(val videoId: String)
 class SettingsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     @com.mauztube.di.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
+    slots: com.mauztube.data.account.AccountSlots,
 ) {
+    /** Valori legati all'account in uso; tutte le altre impostazioni sono comuni. */
+    private val lastVideoKey = stringPreferencesKey("last_video_id" + slots.suffix)
+    private val subsMergedKey = booleanPreferencesKey("subscriptions_merged" + slots.suffix)
+
     private object Keys {
         val SB_ENABLED = booleanPreferencesKey("sb_enabled")
         val SB_CATEGORIES = stringSetPreferencesKey("sb_categories")
@@ -102,7 +107,6 @@ class SettingsRepository @Inject constructor(
         val SAVE_INTERVAL = intPreferencesKey("save_interval")
         val MAX_HEIGHT = intPreferencesKey("max_height")
         val AGGRESSIVE_SHORTS = booleanPreferencesKey("aggressive_shorts")
-        val LAST_VIDEO = stringPreferencesKey("last_video_id")
         val SUBS_AUTO = booleanPreferencesKey("subtitles_auto")
         val REPORT_HISTORY = booleanPreferencesKey("report_history")
         val MIN_HEIGHT = intPreferencesKey("min_height")
@@ -114,7 +118,6 @@ class SettingsRepository @Inject constructor(
         val SHOW_DISLIKES = booleanPreferencesKey("show_dislikes")
         val AUTOPLAY = booleanPreferencesKey("autoplay_next")
         val SEARCH_HISTORY = booleanPreferencesKey("save_search_history")
-        val SUBS_MERGED = booleanPreferencesKey("subscriptions_merged")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -184,16 +187,19 @@ class SettingsRepository @Inject constructor(
     val onboardingDone: Flow<Boolean> = context.dataStore.data.map { it[Keys.ONBOARDING_DONE] ?: false }
     suspend fun setOnboardingDone() = edit { it[Keys.ONBOARDING_DONE] = true }
 
-    suspend fun subscriptionsMerged(): Boolean = context.dataStore.data.first()[Keys.SUBS_MERGED] ?: false
-    suspend fun setSubscriptionsMerged(v: Boolean) = edit { it[Keys.SUBS_MERGED] = v }
+    suspend fun subscriptionsMerged(): Boolean = context.dataStore.data.first()[subsMergedKey] ?: false
+    suspend fun setSubscriptionsMerged(v: Boolean) = edit { it[subsMergedKey] = v }
+
+    /** Uscita dall'account: il prossimo non deve ereditare nulla. */
+    suspend fun clearAccountState() = edit { it.remove(lastVideoKey); it.remove(subsMergedKey) }
 
     // --- Sessione di riproduzione attiva ---
 
     suspend fun lastSession(): LastSession? =
-        context.dataStore.data.first()[Keys.LAST_VIDEO]?.let(::LastSession)
+        context.dataStore.data.first()[lastVideoKey]?.let(::LastSession)
 
     suspend fun setLastSession(videoId: String?) = edit {
-        if (videoId == null) it.remove(Keys.LAST_VIDEO) else it[Keys.LAST_VIDEO] = videoId
+        if (videoId == null) it.remove(lastVideoKey) else it[lastVideoKey] = videoId
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

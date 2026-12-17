@@ -753,16 +753,13 @@ fun PlayerWithControls(
 
                 // --- controlli centrali ---
                 if (!buffering) {
-                    // Spazi più stretti fuori dallo schermo intero: i cinque tasti stanno anche
-                    // sui telefoni in verticale (servono circa 345 dp).
                     Row(
                         Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 28.dp else 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 48.dp else 28.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // ⏮ / ⏭ un po' più piccoli dei tasti ±10 s, che a loro volta lo sono del play.
-                        ControlButton(AppIcons.SkipPrevious, tr("Previous", "Precedente"), { manager.playPrevious(); interaction++ }, size = 32)
-                        ControlButton(AppIcons.Replay10, tr("Back 10 s", "Indietro 10 s"), { player.seekBack(); interaction++ }, size = 40, spin = -40f)
+                        // I salti di 10 s si fanno con il doppio tocco ai lati (o le frecce del telecomando).
+                        ControlButton(AppIcons.SkipPrevious, tr("Previous", "Precedente"), { manager.playPrevious(); interaction++ }, size = 40)
                         val ended = snap.playbackState == Player.STATE_ENDED
                         Box(
                             Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
@@ -798,10 +795,9 @@ fun PlayerWithControls(
                                 )
                             }
                         }
-                        ControlButton(AppIcons.Forward10, tr("Forward 10 s", "Avanti 10 s"), { player.seekForward(); interaction++ }, size = 40, spin = 40f)
                         ControlButton(
                             AppIcons.SkipNext, tr("Next", "Successivo"), { manager.playNext(); interaction++ },
-                            size = 32, enabled = queueSize > 0 || related.isNotEmpty(),
+                            size = 40, enabled = queueSize > 0 || related.isNotEmpty(),
                         )
                     }
                 }
@@ -1020,26 +1016,16 @@ private fun ControlButton(
     onClick: () -> Unit,
     tint: Color = Color.White,
     size: Int = 24,
-    /** Rotazione di "scatto" al tocco (±10 s), poi ritorno elastico. */
-    spin: Float = 0f,
     enabled: Boolean = true,
 ) {
-    val rotation = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = rememberCoroutineScope()
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     IconButton(
-        onClick = {
-            onClick()
-            if (spin != 0f) scope.launch {
-                rotation.snapTo(spin)
-                rotation.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f))
-            }
-        },
+        onClick = onClick,
         modifier = Modifier.size((size + 20).dp).pressScale(interaction, 0.85f),
         enabled = enabled,
         interactionSource = interaction,
     ) {
-        Icon(icon, description, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(size.dp).graphicsLayer { rotationZ = rotation.value })
+        Icon(icon, description, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(size.dp))
     }
 }
 

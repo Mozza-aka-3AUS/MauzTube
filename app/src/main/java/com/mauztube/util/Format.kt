@@ -18,15 +18,17 @@ object Format {
 
     fun count(n: Long): String = when {
         n < 0 -> ""
-        n >= 1_000_000_000 -> String.format(Locale.getDefault(), tr("%.1fB", "%.1f Mrd"), n / 1e9)
-        n >= 1_000_000 -> String.format(Locale.getDefault(), tr("%.1fM", "%.1f Mln"), n / 1e6)
-        n >= 1_000 -> String.format(Locale.getDefault(), "%.1f K", n / 1e3)
+        n >= 1_000_000_000 -> String.format(I18n.locale, tr("%.1fB", "%.1f Mrd"), n / 1e9)
+        n >= 1_000_000 -> String.format(I18n.locale, tr("%.1fM", "%.1f Mln"), n / 1e6)
+        n >= 1_000 -> String.format(I18n.locale, tr("%.1fK", "%.1f mila"), n / 1e3)
         else -> n.toString()
     }
 
     /** Data in formato europeo: 15/10/2026. */
     fun date(epochMillis: Long): String =
         java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(java.util.Date(epochMillis))
+
+    fun videos(n: Long) = if (n == 1L) "1 video" else tr("$n videos", "$n video")
 
     fun views(n: Long) = if (n < 0) "" else tr("${count(n)} views", "${count(n)} visualizzazioni")
 }

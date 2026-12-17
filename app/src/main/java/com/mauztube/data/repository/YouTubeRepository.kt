@@ -11,6 +11,7 @@ import com.mauztube.data.model.ContentMapper
 import com.mauztube.data.model.ContentMapper.bestUrl
 import com.mauztube.data.model.Paged
 import com.mauztube.data.model.PlayableStreams
+import com.mauztube.data.model.PlaylistItem
 import com.mauztube.data.model.ShortsBlockedException
 import com.mauztube.data.model.ShortsFilter
 import com.mauztube.data.model.SubtitleOption
@@ -103,10 +104,15 @@ class YouTubeRepository @Inject constructor(
 
     // ---------------- Ricerca ----------------
 
-    suspend fun search(query: String): Paged<ContentItem> = io {
-        val handler = service.searchQHFactory.fromQuery(
-            query, listOf(YoutubeSearchQueryHandlerFactory.ALL), "",
-        )
+    enum class SearchFilter(val id: String) {
+        ALL(YoutubeSearchQueryHandlerFactory.ALL),
+        VIDEOS(YoutubeSearchQueryHandlerFactory.VIDEOS),
+        CHANNELS(YoutubeSearchQueryHandlerFactory.CHANNELS),
+        PLAYLISTS(YoutubeSearchQueryHandlerFactory.PLAYLISTS),
+    }
+
+    suspend fun search(query: String, filter: SearchFilter = SearchFilter.ALL): Paged<ContentItem> = io {
+        val handler = service.searchQHFactory.fromQuery(query, listOf(filter.id), "")
         val info = SearchInfo.getInfo(service, handler)
         Paged(ContentMapper.map(info.relatedItems, aggressive()), nextLoader(info.nextPage) { page ->
             SearchInfo.getMoreItems(service, handler, page)
@@ -138,7 +144,9 @@ class YouTubeRepository @Inject constructor(
         info.avatars.bestUrl()?.let { avatar ->
             ChannelAvatars.keyOf(info.url, null)?.let { ChannelAvatars.learn(it, avatar) }
         }
+        fun tab(filter: String) = info.tabs.firstOrNull { filter in it.contentFilters }
         ChannelDetails(
+            id = info.id,
             url = info.url,
             name = info.name,
             avatarUrl = info.avatars.bestUrl(),
@@ -146,7 +154,17 @@ class YouTubeRepository @Inject constructor(
             subscriberCount = info.subscriberCount,
             description = info.description,
             videos = videosTab?.let { channelTab(it) } ?: Paged(emptyList(), null),
+            live = tab(ChannelTabs.LIVESTREAMS)?.let { t -> { io { channelTab(t) } } },
+            playlists = tab(ChannelTabs.PLAYLISTS)?.let { t -> { io { channelPlaylists(t) } } },
         )
+    }
+
+    private fun channelPlaylists(tab: ListLinkHandler): Paged<PlaylistItem> {
+        val info = ChannelTabInfo.getInfo(service, tab)
+        return Paged(ContentMapper.mapPlaylists(info.relatedItems),
+            nextLoader(info.nextPage, map = ContentMapper::mapPlaylists) { page ->
+                ChannelTabInfo.getMoreItems(service, tab, page)
+            })
     }
 
     private suspend fun channelTab(tab: ListLinkHandler): Paged<VideoItem> {

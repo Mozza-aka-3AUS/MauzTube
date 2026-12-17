@@ -15,4 +15,5 @@ import kotlinx.serialization.Serializable
 @Serializable data class ChannelRoute(val url: String)
 /** @param resume riprende dal punto salvato anche con la ripresa automatica spenta (cronologia). */
 @Serializable data class PlayerRoute(val videoId: String, val resume: Boolean = false, val startSeconds: Long = -1)
-@Serializable data object LoginRoute
+/** @param add aggiunge un altro account invece di accedere con quello in uso. */
+@Serializable data class LoginRoute(val add: Boolean = false)

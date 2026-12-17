@@ -51,6 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.mauztube.data.model.ContentItem
 import com.mauztube.data.repository.YouTubeRepository
+import com.mauztube.data.repository.YouTubeRepository.SearchFilter
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.mauztube.ui.components.ContentList
 import com.mauztube.ui.components.ListUiState
 import com.mauztube.ui.components.PagedListController
@@ -74,6 +77,7 @@ class SearchViewModel @Inject constructor(
 
 
     val query: StateFlow<String> = savedState.getStateFlow("query", "")
+    val filter: StateFlow<SearchFilter> = savedState.getStateFlow("filter", SearchFilter.ALL)
     private val _controller = MutableStateFlow<PagedListController<ContentItem>?>(null)
     val controller: StateFlow<PagedListController<ContentItem>?> = _controller
 
@@ -83,11 +87,18 @@ class SearchViewModel @Inject constructor(
 
     fun onQueryChange(q: String) { savedState["query"] = q }
 
+    fun setFilter(f: SearchFilter) {
+        if (f == filter.value) return
+        savedState["filter"] = f
+        search()
+    }
+
     fun search() {
         val q = query.value.trim()
         if (q.isEmpty()) return
         viewModelScope.launch(com.mauztube.util.SafeHandler) { history.record(q) }
-        _controller.value = PagedListController(viewModelScope) { repo.search(q) }.also { it.refresh() }
+        val f = filter.value
+        _controller.value = PagedListController(viewModelScope) { repo.search(q, f) }.also { it.refresh() }
     }
 }
 
@@ -96,6 +107,7 @@ fun SearchScreen(
     onBack: () -> Unit,
     onVideo: (String) -> Unit,
     onChannel: (String) -> Unit,
+    onPlaylist: (com.mauztube.data.model.PlaylistItem) -> Unit,
     vm: SearchViewModel = hiltViewModel(),
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
@@ -167,14 +179,40 @@ fun SearchScreen(
             }
             if (c == null || shown.isNotEmpty()) return@Column
         }
+        val filter by vm.filter.collectAsStateWithLifecycle()
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            SearchFilter.entries.forEach { f ->
+                androidx.compose.material3.FilterChip(
+                    selected = f == filter,
+                    onClick = { focusManager.clearFocus(); vm.setFilter(f) },
+                    label = {
+                        Text(
+                            when (f) {
+                                SearchFilter.ALL -> tr("All", "Tutti")
+                                SearchFilter.VIDEOS -> tr("Videos", "Video")
+                                SearchFilter.CHANNELS -> tr("Channels", "Canali")
+                                SearchFilter.PLAYLISTS -> tr("Playlists", "Playlist")
+                            }
+                        )
+                    },
+                )
+            }
+        }
+        // Ogni ricerca riparte dalla cima.
+        androidx.compose.runtime.key(c) {
         val state by c.state.collectAsStateWithLifecycle(ListUiState())
         ContentList(
             state = state,
             onVideo = { onVideo(it.id) },
             onChannel = { onChannel(it.url) },
+            onPlaylist = onPlaylist,
             onLoadMore = c::loadMore,
             onRetry = c::refresh,
             emptyMessage = tr("No results", "Nessun risultato"),
         )
+        }
     }
 }

@@ -143,7 +143,7 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(tr("${list.size} videos", "${list.size} video"), style = MaterialTheme.typography.labelLarge)
+                Text(com.mauztube.util.Format.videos(list.size.toLong()), style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = { confirmClear = true }) { Text(tr("Clear all", "Cancella tutto")) }
             }
             LazyColumn(contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {

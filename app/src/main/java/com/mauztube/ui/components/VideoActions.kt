@@ -25,6 +25,8 @@ interface VideoActions {
     val watchLaterIds: StateFlow<Set<String>>
     fun toggleWatchLater(video: VideoItem)
     fun enqueue(video: VideoItem)
+    /** Mette il video subito dopo quello in riproduzione. */
+    fun playNext(video: VideoItem)
     fun saveToPlaylist(video: VideoItem)
     /** Prefetch "a riposo" dei video rimasti visibili (solo su rete non a consumo). */
     fun prefetchVisible(videoIds: List<String>)
@@ -39,6 +41,7 @@ class AppViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val subscriptions: SubscriptionRepository,
     val account: AccountManager,
+    downloads: com.mauztube.download.DownloadRepository,
     /** Esposto per il mini player e la coda globali. */
     val playback: PlaybackManager,
 ) : ViewModel(), VideoActions {
@@ -46,6 +49,7 @@ class AppViewModel @Inject constructor(
     override val watchLaterIds: StateFlow<Set<String>> = library.watchLaterIds
     override fun toggleWatchLater(video: VideoItem) = library.toggleWatchLater(video)
     override fun enqueue(video: VideoItem) = playback.enqueue(video)
+    override fun playNext(video: VideoItem) = playback.enqueueNext(video)
     override fun prefetchVisible(videoIds: List<String>) = youtube.prefetch(videoIds, max = 2)
 
     // ---- Primo avvio ----
@@ -55,6 +59,7 @@ class AppViewModel @Inject constructor(
     fun completeOnboarding() = viewModelScope.launch(com.mauztube.util.SafeHandler) { settings.setOnboardingDone() }
 
     init {
+        downloads.resumeInterrupted()
         // Con l'account collegato le iscrizioni vengono allineate a ogni avvio/login.
         // ...e le playlist del telefono ricevono la loro copia nell'account.
         viewModelScope.launch(com.mauztube.util.SafeHandler) {

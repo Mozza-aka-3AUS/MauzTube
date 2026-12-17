@@ -61,8 +61,8 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     val repo: SettingsRepository,
     val account: AccountManager,
+    val slots: com.mauztube.data.account.AccountSlots,
     private val searchHistory: com.mauztube.data.repository.SearchHistoryRepository,
-    private val playlists: com.mauztube.data.repository.PlaylistRepository,
 ) : ViewModel() {
     fun clearSearchHistory() = viewModelScope.launch(com.mauztube.util.SafeHandler) { searchHistory.clear() }
 
@@ -83,22 +83,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(com.mauztube.util.SafeHandler) { repo.persist() }
     }
 
-    /** All'uscita si azzera la fusione iscrizioni: un nuovo account riceverà quelle locali. */
-    fun logout() {
-        account.logout()
-        viewModelScope.launch(com.mauztube.util.SafeHandler) {
-            repo.setSubscriptionsMerged(false)
-            playlists.forgetAccountLinks()
-        }
-    }
-
     fun update(block: suspend SettingsRepository.() -> Unit) {
         viewModelScope.launch(com.mauztube.util.SafeHandler) { repo.block() }
     }
 }
 
 @Composable
-fun SettingsScreen(onLogin: () -> Unit, modifier: Modifier = Modifier, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onLogin: () -> Unit, onAccounts: () -> Unit, modifier: Modifier = Modifier, vm: SettingsViewModel = hiltViewModel()) {
     val s = vm.settings.collectAsStateWithLifecycle().value ?: return
     val loggedIn by vm.account.loggedIn.collectAsStateWithLifecycle()
     var cookieDialog by remember { mutableStateOf(false) }
@@ -147,10 +138,12 @@ fun SettingsScreen(onLogin: () -> Unit, modifier: Modifier = Modifier, vm: Setti
                     else tr("Not connected: sign in to see your personalized recommendations.", "Non connesso: accedi per vedere i consigliati del tuo profilo."),
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (loggedIn) {
-                        TextButton(onClick = { vm.logout() }) { Text(tr("Sign out", "Esci")) }
-                    } else {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val accounts by vm.slots.accounts.collectAsStateWithLifecycle()
+                    if (loggedIn || accounts.isNotEmpty()) {
+                        TextButton(onClick = onAccounts) { Text(tr("Switch, add or sign out", "Cambia, aggiungi o esci")) }
+                    }
+                    if (!loggedIn) {
                         TextButton(onClick = onLogin) { Text(tr("Sign in with Google", "Accedi con Google")) }
                         TextButton(onClick = { cookieDialog = true }) { Text(tr("Import cookies", "Importa cookie")) }
                     }
@@ -405,8 +398,8 @@ private fun ErrorReportSection() {
         Section(tr("Error report", "Segnalazione errori"))
         Text(
             tr(
-                "MauzTube recorded ${text.split("=== ").size - 1} errors. The report stays on this phone: you can share it to help fix them.",
-                "MauzTube ha registrato ${text.split("=== ").size - 1} errori. Il rapporto resta su questo telefono: puoi condividerlo per aiutare a correggerli.",
+                "Errors recorded: ${text.split("=== ").size - 1}. The report stays on this phone: you can share it to help fix them.",
+                "Errori registrati: ${text.split("=== ").size - 1}. Il rapporto resta su questo telefono: puoi condividerlo per aiutare a correggerli.",
             ),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp),
