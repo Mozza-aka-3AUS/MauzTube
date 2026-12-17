@@ -150,7 +150,7 @@ fun SubscriptionsScreen(
                                 Modifier.width(64.dp).clickable { onChannel(ch.channelUrl) },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Avatar(ch.avatarUrl, ch.name, 52)
+                                com.mauztube.ui.components.ChannelAvatar(ch.avatarUrl, ch.channelUrl, null, ch.name, 52)
                                 Text(
                                     ch.name,
                                     style = MaterialTheme.typography.labelSmall,

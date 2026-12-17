@@ -517,7 +517,7 @@ private fun ChannelBar(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(d.uploaderAvatarUrl, d.uploaderName, 40)
+        com.mauztube.ui.components.ChannelAvatar(d.uploaderAvatarUrl, d.uploaderUrl, d.id, d.uploaderName, 40)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(d.uploaderName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -571,7 +571,7 @@ private fun LoadingPreview(vm: PlayerViewModel) {
     Column(Modifier.padding(12.dp)) {
         Text(p.title, style = MaterialTheme.typography.titleMedium)
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(p.uploaderAvatarUrl, p.uploaderName, 40)
+            com.mauztube.ui.components.ChannelAvatar(p.uploaderAvatarUrl, p.uploaderUrl, p.id, p.uploaderName, 40)
             Spacer(Modifier.width(12.dp))
             Text(p.uploaderName, style = MaterialTheme.typography.titleSmall)
         }

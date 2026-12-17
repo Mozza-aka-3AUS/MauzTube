@@ -134,6 +134,10 @@ class YouTubeRepository @Inject constructor(
         val info = ChannelInfo.getInfo(service, url)
         // Si usa esclusivamente la tab "Video": la tab "Shorts" non viene mai caricata.
         val videosTab = info.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters }
+        // La scheda "Video" non ripete la foto del canale: si ricorda quella dell'intestazione.
+        info.avatars.bestUrl()?.let { avatar ->
+            ChannelAvatars.keyOf(info.url, null)?.let { ChannelAvatars.learn(it, avatar) }
+        }
         ChannelDetails(
             url = info.url,
             name = info.name,

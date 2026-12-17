@@ -1,0 +1,1 @@
+La foto profilo dei creator ora compare accanto a ogni video: Home, Iscrizioni, Cronologia, Guarda più tardi e playlist spesso mostravano solo l'iniziale. Sugli schermi larghi la foto ora è accanto al nome del canale.

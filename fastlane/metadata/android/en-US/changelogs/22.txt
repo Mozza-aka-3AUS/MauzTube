@@ -1,0 +1,1 @@
+Creators' profile pictures now appear next to every video: Home, Subscriptions, History, Watch later and playlists often showed only the initial. On wide screens the picture is now shown next to the channel name.

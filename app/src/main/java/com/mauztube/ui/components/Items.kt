@@ -147,7 +147,7 @@ private fun VideoThumb(video: VideoItem, progress: Float?, modifier: Modifier) {
 private fun VideoInfo(video: VideoItem, extraLine: String?, showQueueButton: Boolean, showAvatar: Boolean, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.Top) {
         if (showAvatar) {
-            Avatar(video.uploaderAvatarUrl, video.uploaderName, 36)
+            ChannelAvatar(video.uploaderAvatarUrl, video.uploaderUrl, video.id, video.uploaderName, 36)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -161,14 +161,20 @@ private fun VideoInfo(video: VideoItem, extraLine: String?, showQueueButton: Boo
             val meta = listOf(video.uploaderName, views, video.textualUploadDate.orEmpty())
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
-            Text(
-                meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Row(Modifier.padding(top = if (showAvatar) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Schermi larghi: foto piccola accanto al nome (sui telefoni è a sinistra del titolo).
+                if (!showAvatar) {
+                    ChannelAvatar(video.uploaderAvatarUrl, video.uploaderUrl, video.id, video.uploaderName, 24)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (extraLine != null) {
                 Text(
                     extraLine,
@@ -255,8 +261,36 @@ fun VideoMenu(video: VideoItem) {
     }
 }
 
+/**
+ * Foto del canale di un video. Se la lista da cui arriva il video non la contiene (o non esiste
+ * più) la si prende dalla rubrica [com.mauztube.data.repository.ChannelAvatars], che la cerca
+ * solo per i video che restano sullo schermo: scorrendo veloce non parte nessuna richiesta.
+ */
 @Composable
-fun Avatar(url: String?, name: String, sizeDp: Int) {
+fun ChannelAvatar(url: String?, channelUrl: String?, videoId: String?, name: String, sizeDp: Int) {
+    val avatars = com.mauztube.data.repository.ChannelAvatars
+    val key = remember(channelUrl, videoId) { avatars.keyOf(channelUrl, videoId) }
+    if (key == null) { Avatar(url, name, sizeDp); return }
+    var broken by remember(url) { mutableStateOf(false) }
+    val given = url?.takeIf { it.isNotBlank() && !broken }
+    val found by remember(key) { avatars.observe(key) }
+    androidx.compose.runtime.LaunchedEffect(key, given, found == null) {
+        if (given != null) avatars.learn(key, given)
+        else if (found == null) {
+            kotlinx.coroutines.delay(150)
+            avatars.request(key)
+        }
+    }
+    val shown = given ?: found
+    Avatar(shown, name, sizeDp, onMissing = {
+        if (given != null) broken = true
+        if (shown != null) avatars.refresh(key, shown)
+    })
+}
+
+/** @param onMissing l'immagine non esiste più sul server (non chiamato per errori di rete). */
+@Composable
+fun Avatar(url: String?, name: String, sizeDp: Int, onMissing: (() -> Unit)? = null) {
     Box(
         Modifier.size(sizeDp.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -271,7 +305,13 @@ fun Avatar(url: String?, name: String, sizeDp: Int) {
             val context = LocalContext.current
             val px = with(androidx.compose.ui.platform.LocalDensity.current) { sizeDp.dp.roundToPx() }
             val request = remember(url, px) { coil3.request.ImageRequest.Builder(context).data(url).size(px, px).build() }
-            AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(
+                model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                onError = { e ->
+                    val code = (e.result.throwable as? coil3.network.HttpException)?.response?.code
+                    if (code == 404 || code == 410) onMissing?.invoke()
+                },
+            )
         }
     }
 }

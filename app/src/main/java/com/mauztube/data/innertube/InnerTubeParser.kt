@@ -162,6 +162,8 @@ object InnerTubeParser {
             b.str("badgeStyle")?.contains("LIVE") == true || b.str("text")?.equals("LIVE", true) == true
         }
         val channelEndpoint = meta?.obj("image")?.findAll("browseEndpoint")?.firstOrNull()
+            // Liste senza foto (es. cronologia): il canale è nel link del nome, tra i metadati.
+            ?: meta?.obj("metadata").findAll("browseEndpoint").firstOrNull { it.str("browseId")?.startsWith("UC") == true }
         val avatar = meta?.obj("image")?.findAll("avatarViewModel")?.firstOrNull()
             ?.obj("image")?.arr("sources")
         val stats = rowTexts.getOrNull(1).orEmpty()
