@@ -137,6 +137,13 @@ object InnerTubeParser {
         return when (found) { "LIKE" -> 1; "DISLIKE" -> -1; "INDIFFERENT" -> 0; else -> null }
     }
 
+    /** Nome e foto dell'account, dal menu profilo del sito (`account/account_menu`). */
+    fun parseAccount(root: JsonElement): Pair<String, String?>? {
+        val header = root.findAll("activeAccountHeaderRenderer").firstOrNull() ?: return null
+        val name = header.obj("accountName")?.text()?.takeIf { it.isNotBlank() } ?: return null
+        return name to bestThumb(header.obj("accountPhoto")?.arr("thumbnails"))
+    }
+
     private fun continuationOf(root: JsonElement): String? =
         root.findAll("continuationCommand").firstNotNullOfOrNull { it.str("token") }
 

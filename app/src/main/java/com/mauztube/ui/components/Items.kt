@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -69,7 +70,50 @@ import com.mauztube.ui.theme.BrandRed
 import com.mauztube.util.Format
 import com.mauztube.util.Share
 
-private val ThumbShape = RoundedCornerShape(12.dp)
+private val ThumbRadius = 12.dp
+private val ThumbShape = RoundedCornerShape(ThumbRadius)
+/** Margine sopra e sotto ogni scheda video. */
+private val CardVerticalPadding = 8.dp
+
+/**
+ * Lista in cui le copertine, scorrendo sotto la barra in alto, restano con gli angoli superiori
+ * arrotondati invece di essere tagliate dritte. Null = taglio normale.
+ */
+val LocalRoundUnderBar = androidx.compose.runtime.staticCompositionLocalOf<LazyListState?> { null }
+
+/** Rettangolo arrotondato a cui la barra ha già coperto i primi [covered] pixel. */
+private data class CoveredThumbShape(val covered: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val top = covered.coerceIn(0f, size.height)
+        val r = minOf(with(density) { ThumbRadius.toPx() }, (size.height - top) / 2)
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                0f, top, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r),
+            )
+        )
+    }
+}
+
+/** Ritaglio della copertina. La posizione si legge in fase di disegno: scorrere non ricompone. */
+@Composable
+private fun Modifier.clipThumb(key: Any): Modifier {
+    val list = LocalRoundUnderBar.current ?: return clip(ThumbShape)
+    val hidden = remember(list, key) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = list.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == key }
+            if (item == null) 0 else (info.viewportStartOffset - item.offset).coerceAtLeast(0)
+        }
+    }
+    return graphicsLayer {
+        shape = CoveredThumbShape((hidden.value - CardVerticalPadding.toPx()).coerceAtLeast(0f))
+        clip = true
+    }
+}
 
 @Composable
 fun VideoCard(
@@ -88,7 +132,7 @@ fun VideoCard(
     val press = Modifier.clickable(interactionSource = null, indication = PressScaleIndication, onClick = onClick)
     if (screenW >= 600f) {
         Row(
-            modifier.fillMaxWidth().then(press).padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier.fillMaxWidth().then(press).padding(horizontal = 16.dp, vertical = CardVerticalPadding),
             verticalAlignment = Alignment.Top,
         ) {
             VideoThumb(video, progress, Modifier.width((screenW * 0.32f).coerceIn(220f, 360f).dp))
@@ -101,7 +145,7 @@ fun VideoCard(
         modifier
             .fillMaxWidth()
             .then(press)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = CardVerticalPadding)
     ) {
         VideoThumb(video, progress, Modifier.fillMaxWidth())
         VideoInfo(video, extraLine, showQueueButton, showAvatar = true, Modifier.padding(top = 10.dp))
@@ -113,7 +157,7 @@ private fun VideoThumb(video: VideoItem, progress: Float?, modifier: Modifier) {
     Box(
         modifier
             .aspectRatio(16f / 9f)
-            .clip(ThumbShape)
+            .clipThumb(video.url)
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
         VideoCover(video.thumbnailUrl, video.id, Modifier.fillMaxSize())

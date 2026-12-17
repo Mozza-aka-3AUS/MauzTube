@@ -2,6 +2,8 @@ package com.mauztube.data.repository
 
 import com.mauztube.data.account.AccountManager
 import com.mauztube.data.innertube.InnerTubeClient
+import com.mauztube.data.innertube.OwnComment
+import com.mauztube.data.innertube.OwnComments
 import com.mauztube.data.local.MyCommentDao
 import com.mauztube.data.local.MyCommentEntity
 import com.mauztube.data.model.CommentItem
@@ -17,7 +19,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.comments.CommentsInfo
@@ -37,6 +41,7 @@ class CommentsRepository @Inject constructor(
     private val innerTube: InnerTubeClient,
     private val account: AccountManager,
     private val myComments: MyCommentDao,
+    private val accountComments: com.mauztube.data.local.AccountCommentDao,
 ) {
     private val service get() = ServiceList.YouTube
 
@@ -83,6 +88,50 @@ class CommentsRepository @Inject constructor(
             heartedByUploader = isHeartedByUploader,
             loadReplies = if (replyCount > 0 && Page.isValid(replies)) nextLoader(url, replies) else null,
         )
+    }
+
+    /**
+     * Commenti dell'account sotto a un video. YouTube di solito li mette già nella prima pagina;
+     * quelli noti da "I tuoi commenti" che non ci sono si cercano uno a uno.
+     */
+    suspend fun own(videoId: String): List<CommentItem> {
+        if (!account.loggedIn.value) return emptyList()
+        val url = "https://www.youtube.com/watch?v=$videoId"
+        val found = LinkedHashMap<String, OwnComment>()
+        fun add(list: List<OwnComment>) = list.forEach { found.putIfAbsent(it.id, it) }
+        add(ownIn(innerTube.next(videoId)))
+        accountComments.idsForVideo(videoId).forEach { id ->
+            if (id !in found) add(ownIn(innerTube.next(videoId, OwnComments.highlightParams(id))).filter { it.id == id })
+        }
+        return found.values.map { c ->
+            CommentItem(
+                id = c.id, author = c.author, authorAvatarUrl = c.avatarUrl,
+                authorUrl = c.channelId?.let { "https://www.youtube.com/channel/$it" },
+                textHtml = c.text, isHtml = false, likes = c.likes, date = c.date,
+                replyCount = if (c.repliesToken != null) c.replyCount else 0,
+                pinned = false, byChannelOwner = false, heartedByUploader = false,
+                loadReplies = c.repliesToken?.let { nextLoader(url, Page(url, it)) },
+                mine = true, deleteAction = c.deleteAction,
+            )
+        }
+    }
+
+    private suspend fun ownIn(page: JsonObject): List<OwnComment> {
+        val token = commentsSectionToken(page) ?: return emptyList()
+        return OwnComments.parse(innerTube.postWeb("next") { put("continuation", token) })
+    }
+
+    /** Elimina davvero il commento da YouTube; gli elenchi dell'app si aggiornano solo se riesce. */
+    suspend fun delete(videoId: String, comment: CommentItem) {
+        val action = comment.deleteAction?.takeIf { comment.mine }
+            ?: throw IOException(tr("This comment can't be deleted", "Questo commento non si può eliminare"))
+        val response = innerTube.postWeb("comment/perform_comment_action") { putJsonArray("actions") { add(action) } }
+        val status = findString(response, "status")
+        if (status != "STATUS_SUCCEEDED") {
+            throw IOException(tr("Comment not deleted (${status ?: "no answer"})", "Commento non eliminato (${status ?: "nessuna risposta"})"))
+        }
+        accountComments.delete(comment.id)
+        myComments.deleteText(videoId, comment.textHtml)
     }
 
     /** Pubblica un commento con l'account e lo annota tra "I tuoi commenti". */

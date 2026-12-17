@@ -103,6 +103,6 @@ private const val LOGIN_URL =
         "&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm" +
         "%26next%3Dhttps%253A%252F%252Fm.youtube.com%252F"
 
-private const val CHROME_UA =
+internal const val CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/140.0.0.0 Mobile Safari/537.36"

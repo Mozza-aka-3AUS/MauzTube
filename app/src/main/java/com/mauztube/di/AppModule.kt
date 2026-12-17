@@ -110,6 +110,7 @@ object AppModule {
     @Provides fun provideWatchLaterDao(db: AppDatabase): WatchLaterDao = db.watchLaterDao()
     @Provides fun provideVideoCacheDao(db: AppDatabase): VideoCacheDao = db.videoCacheDao()
     @Provides fun provideSearchHistoryDao(db: AppDatabase): com.mauztube.data.local.SearchHistoryDao = db.searchHistoryDao()
+    @Provides fun provideAccountCommentDao(db: AppDatabase): com.mauztube.data.local.AccountCommentDao = db.accountCommentDao()
     @Provides fun provideMyCommentDao(db: AppDatabase): com.mauztube.data.local.MyCommentDao = db.myCommentDao()
     @Provides fun provideDownloadDao(db: AppDatabase): com.mauztube.data.local.DownloadDao = db.downloadDao()
     @Provides fun provideRatingDao(db: AppDatabase): com.mauztube.data.local.RatingDao = db.ratingDao()

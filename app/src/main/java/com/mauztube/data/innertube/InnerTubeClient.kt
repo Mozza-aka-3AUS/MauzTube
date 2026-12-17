@@ -44,7 +44,11 @@ class InnerTubeClient @Inject constructor(
             continuation?.let { put("continuation", it) }
         }
 
-    suspend fun next(videoId: String): JsonObject = post("next") { put("videoId", videoId) }
+    /** @param params variante della pagina (es. un commento in evidenza). */
+    suspend fun next(videoId: String, params: String? = null): JsonObject = post("next") {
+        put("videoId", videoId)
+        params?.let { put("params", it) }
+    }
 
     suspend fun player(videoId: String): JsonObject = post("player") { put("videoId", videoId) }
 

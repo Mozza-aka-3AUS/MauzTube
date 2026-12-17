@@ -245,6 +245,38 @@ interface MyCommentDao {
     @Insert
     suspend fun insert(entity: MyCommentEntity)
 
+    @Query("DELETE FROM my_comment WHERE videoId = :videoId AND text = :text")
+    suspend fun deleteText(videoId: String, text: String)
+
     @Query("DELETE FROM my_comment WHERE id = :id")
     suspend fun delete(id: Long)
+}
+
+@Dao
+interface AccountCommentDao {
+    @Query("SELECT * FROM account_comment ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<AccountCommentEntity>>
+
+    /** Ultimi commenti dell'account sotto a un video, con un vero ID di YouTube. */
+    @Query("SELECT id FROM account_comment WHERE videoId = :videoId AND id NOT LIKE '%|%' ORDER BY createdAt DESC LIMIT 5")
+    suspend fun idsForVideo(videoId: String): List<String>
+
+    @Query("DELETE FROM account_comment WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT id FROM account_comment")
+    suspend fun ids(): List<String>
+
+    @Upsert
+    suspend fun upsert(list: List<AccountCommentEntity>)
+
+    @Query("DELETE FROM account_comment")
+    suspend fun clear()
+
+    /** Elenco completo appena letto: sostituisce il precedente (spariscono i commenti eliminati). */
+    @Transaction
+    suspend fun replaceAll(list: List<AccountCommentEntity>) {
+        clear()
+        upsert(list)
+    }
 }

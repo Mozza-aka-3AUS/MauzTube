@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,7 +62,11 @@ class HomeViewModel @Inject constructor(
     private val recommendations: RecommendationRepository,
     private val local: LocalRecommender,
     private val youtube: YouTubeRepository,
+    accountProfile: com.mauztube.data.repository.AccountProfileRepository,
 ) : ViewModel() {
+
+    /** Nome e foto dell'account collegato (null se non collegato o in modalità anonimo). */
+    val profile = accountProfile.profile
 
     val loggedIn: StateFlow<Boolean> = account.loggedIn
 
@@ -170,6 +175,7 @@ fun HomeScreen(
     val source by vm.source.collectAsStateWithLifecycle()
     val hasSignals by vm.hasSignals.collectAsStateWithLifecycle()
     val loggedIn by vm.loggedIn.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
 
     if (!loggedIn && hasSignals == false && state.items.isEmpty() && !state.loading) {
         Onboarding(onSearch, onLogin, modifier)
@@ -181,6 +187,8 @@ fun HomeScreen(
         onRefresh = vm::refresh,
         modifier = modifier.fillMaxSize(),
     ) {
+        // Passando sotto la barra in alto le copertine restano con gli angoli arrotondati.
+        androidx.compose.runtime.CompositionLocalProvider(com.mauztube.ui.components.LocalRoundUnderBar provides listState) {
         ContentList(
             state = state,
             onVideo = { onVideo(it.id) },
@@ -194,7 +202,7 @@ fun HomeScreen(
             header = {
                 item(key = "source") {
                     Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -208,13 +216,27 @@ fun HomeScreen(
                                 )
                             },
                         )
+                        // A destra: l'accesso, oppure nome e foto dell'account collegato.
                         if (!loggedIn) {
+                            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                             TextButton(onClick = onLogin) { Text(tr("Sign in", "Accedi")) }
+                        }
+                        profile?.let { p ->
+                            Text(
+                                p.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(1f),
+                            )
+                            com.mauztube.ui.components.Avatar(p.avatarUrl, p.name, 32)
                         }
                     }
                 }
             },
         )
+        }
     }
 }
 

@@ -10,10 +10,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -61,7 +57,7 @@ fun MiniPlayer(
     val nowPlaying by manager.nowPlaying.collectAsStateWithLifecycle()
     val audioOnly by manager.audioOnly.collectAsStateWithLifecycle()
     val np = nowPlaying ?: return
-    val snap = rememberPlayerSnapshot(manager.player, intervalMs = 1_000)
+    val isPlaying by manager.isPlaying.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val dx = remember(np.videoId) { Animatable(0f) }
     val dy = remember(np.videoId) { Animatable(0f) }
@@ -132,25 +128,14 @@ fun MiniPlayer(
         Box(
             Modifier.align(Alignment.BottomStart).padding(6.dp).size(28.dp)
                 .clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
-                .clickable { if (snap.isPlaying) manager.player.pause() else manager.player.play() },
+                .clickable { if (isPlaying) manager.player.pause() else manager.player.play() },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                if (snap.isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
+                if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
                 contentDescription = tr("Play/Pause", "Riproduci/Pausa"),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
-            )
-        }
-        // Barra di avanzamento sottile.
-        val progress = if (snap.duration > 0) snap.position.toFloat() / snap.duration else 0f
-        Box(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
-                .background(Color.White.copy(alpha = 0.25f))
-        ) {
-            Box(
-                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary)
             )
         }
     }

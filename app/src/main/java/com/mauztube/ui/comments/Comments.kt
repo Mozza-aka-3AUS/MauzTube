@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -92,6 +93,10 @@ class CommentsViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(CommentsUi())
     val ui: StateFlow<CommentsUi> = _ui
+    /** Commenti dell'account: sempre in cima all'elenco. */
+    private var own: List<CommentItem> = emptyList()
+    /** Commenti appena eliminati: YouTube può restituirli ancora per qualche istante. */
+    private val deleted = mutableSetOf<String>()
     private var next: (suspend () -> Paged<CommentItem>)? = null
     private var started = false
 
@@ -100,6 +105,8 @@ class CommentsViewModel @Inject constructor(
     val repliesLoading = mutableStateMapOf<String, Boolean>()
 
     var posting by mutableStateOf(false)
+        private set
+    var deleting by mutableStateOf<String?>(null)
         private set
 
     /** Caricamento pigro: parte solo quando i commenti diventano visibili. */
@@ -111,13 +118,26 @@ class CommentsViewModel @Inject constructor(
 
     fun retry() { started = true; load() }
 
+    private fun arrange(items: List<CommentItem>): List<CommentItem> =
+        (own + items).distinctBy { it.id }.filter { it.id !in deleted }
+
     private fun load() {
         _ui.value = CommentsUi(loading = true)
+        own = emptyList()
+        // In parallelo: i commenti di tutti non aspettano quelli dell'account.
+        if (loggedIn.value) viewModelScope.launch(com.mauztube.util.SafeHandler) {
+            runCatching { repo.own(videoId) }
+                .onSuccess { list ->
+                    own = list
+                    _ui.value = _ui.value.copy(items = arrange(_ui.value.items))
+                }
+                .onFailure { android.util.Log.w("Comments", "Commenti dell'account non disponibili", it) }
+        }
         viewModelScope.launch(com.mauztube.util.SafeHandler) {
             runCatching { repo.comments(videoId) }
                 .onSuccess { p ->
                     next = p.first.loadNext
-                    _ui.value = CommentsUi(disabled = p.disabled, count = p.count, items = p.first.items.distinctBy { it.id }, canLoadMore = next != null)
+                    _ui.value = CommentsUi(disabled = p.disabled, count = p.count, items = arrange(p.first.items), canLoadMore = next != null)
                 }
                 .onFailure { _ui.value = CommentsUi(error = it.message ?: it.javaClass.simpleName) }
         }
@@ -131,7 +151,7 @@ class CommentsViewModel @Inject constructor(
             runCatching { loader() }
                 .onSuccess { p ->
                     next = p.loadNext
-                    _ui.value = _ui.value.copy(loading = false, items = (_ui.value.items + p.items).distinctBy { it.id }, canLoadMore = next != null)
+                    _ui.value = _ui.value.copy(loading = false, items = arrange(_ui.value.items + p.items), canLoadMore = next != null)
                 }
                 .onFailure { _ui.value = _ui.value.copy(loading = false, error = it.message) }
         }
@@ -144,6 +164,23 @@ class CommentsViewModel @Inject constructor(
         viewModelScope.launch(com.mauztube.util.SafeHandler) {
             runCatching { loader() }.onSuccess { replies[c.id] = it.items }
             repliesLoading.remove(c.id)
+        }
+    }
+
+    /** Elimina da YouTube un commento dell'account. [onResult] riceve l'errore, o null se riuscito. */
+    fun delete(c: CommentItem, onResult: (String?) -> Unit) {
+        if (deleting != null) return
+        deleting = c.id
+        viewModelScope.launch(com.mauztube.util.SafeHandler) {
+            val result = runCatching { repo.delete(videoId, c) }
+            deleting = null
+            if (result.isSuccess) {
+                deleted += c.id
+                own = own.filter { it.id != c.id }
+                val ui = _ui.value
+                _ui.value = ui.copy(items = arrange(ui.items), count = if (ui.count > 0) ui.count - 1 else ui.count)
+            }
+            onResult(result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName })
         }
     }
 
@@ -202,6 +239,26 @@ fun CommentsSheet(vm: CommentsViewModel, videoTitle: String, thumbnailUrl: Strin
             last >= listState.layoutInfo.totalItemsCount - 3
         }
     }
+    // I commenti dell'account arrivano dopo gli altri e finiscono in cima: se si è ancora lì, si vedono.
+    val firstMine = ui.items.firstOrNull()?.takeIf { it.mine }?.id
+    LaunchedEffect(firstMine) { if (firstMine != null && listState.firstVisibleItemIndex <= 5) listState.scrollToItem(0) }
+    var toDelete by remember { mutableStateOf<CommentItem?>(null) }
+    toDelete?.let { c ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text(tr("Delete this comment?", "Eliminare questo commento?")) },
+            text = { Text(tr("It will be permanently deleted from YouTube.", "Verrà eliminato definitivamente da YouTube.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    toDelete = null
+                    vm.delete(c) { err ->
+                        Toast.makeText(context, err ?: tr("Comment deleted", "Commento eliminato"), if (err == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                    }
+                }) { Text(tr("Delete", "Elimina"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(tr("Cancel", "Annulla")) } },
+        )
+    }
     LaunchedEffect(nearEnd, ui.items.size) { if (nearEnd && ui.canLoadMore) vm.loadMore() }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -240,7 +297,7 @@ fun CommentsSheet(vm: CommentsViewModel, videoTitle: String, thumbnailUrl: Strin
             HorizontalDivider()
             LazyColumn(Modifier.heightIn(max = 640.dp), state = listState) {
                 items(ui.items, key = { it.id }) { c ->
-                    CommentRow(c, indent = false)
+                    CommentRow(c, indent = false, deleting = vm.deleting == c.id, onDelete = c.deleteAction?.let { { toDelete = c } })
                     val replies = vm.replies[c.id]
                     if (c.replyCount > 0) {
                         TextButton(onClick = { vm.toggleReplies(c) }, modifier = Modifier.padding(start = 52.dp)) {
@@ -269,7 +326,7 @@ fun CommentsSheet(vm: CommentsViewModel, videoTitle: String, thumbnailUrl: Strin
 }
 
 @Composable
-private fun CommentRow(c: CommentItem, indent: Boolean) {
+private fun CommentRow(c: CommentItem, indent: Boolean, deleting: Boolean = false, onDelete: (() -> Unit)? = null) {
     val link = MaterialTheme.colorScheme.primary
     val text = remember(c.id, link) {
         if (c.isHtml) AnnotatedString.fromHtml(c.textHtml, linkStyles = TextLinkStyles(SpanStyle(color = link))) else AnnotatedString(c.textHtml)
@@ -299,6 +356,13 @@ private fun CommentRow(c: CommentItem, indent: Boolean) {
                 Text(c.author, style = MaterialTheme.typography.labelMedium, fontWeight = if (c.byChannelOwner) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                 Text("  ${c.date}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 if (c.pinned) Text("  📌", style = MaterialTheme.typography.labelSmall)
+                if (c.mine) {
+                    Text(
+                        tr("You", "Tu"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 8.dp, vertical = 1.dp),
+                    )
+                }
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
             if (c.likes.isNotEmpty()) {
@@ -306,6 +370,12 @@ private fun CommentRow(c: CommentItem, indent: Boolean) {
                     Icon(AppIcons.ThumbUpOutline, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("  ${c.likes}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        if (deleting) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+        else if (onDelete != null) {
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, tr("Delete comment", "Elimina commento"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

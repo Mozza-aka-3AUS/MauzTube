@@ -49,8 +49,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.mauztube.data.account.AccountManager
-import com.mauztube.data.local.MyCommentEntity
+import com.mauztube.data.repository.AccountCommentsRepository
 import com.mauztube.data.repository.CommentsRepository
+import com.mauztube.data.repository.CommentsSync
+import com.mauztube.data.repository.MyComment
+import com.mauztube.data.repository.mergeComments
 import com.mauztube.ui.components.MessageView
 import com.mauztube.ui.theme.AppIcons
 import com.mauztube.util.Format
@@ -58,6 +61,7 @@ import com.mauztube.util.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -68,11 +72,21 @@ const val ACCOUNT_COMMENTS_URL = "https://myactivity.google.com/page?page=youtub
 @HiltViewModel
 class MyCommentsViewModel @Inject constructor(
     private val repo: CommentsRepository,
+    private val accountComments: AccountCommentsRepository,
     val account: AccountManager,
 ) : ViewModel() {
-    val posted: StateFlow<List<MyCommentEntity>?> = repo.posted
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Commenti di MauzTube e dell'account in un solo elenco, dal più recente (null = in lettura). */
+    val comments: StateFlow<List<MyComment>?> =
+        combine(repo.posted, accountComments.comments, account.hasSession) { mine, all, session ->
+            mergeComments(mine, if (session) all else emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val sync = accountComments.sync
+
     fun delete(id: Long) = viewModelScope.launch(com.mauztube.util.SafeHandler) { repo.deletePostedRecord(id) }
+
+    fun needsUpdate() = accountComments.needsUpdate()
+    suspend fun update(read: suspend () -> String?) = accountComments.update(read)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,8 +97,9 @@ fun MyCommentsScreen(
     onAccountComments: () -> Unit,
     vm: MyCommentsViewModel = hiltViewModel(),
 ) {
-    val posted by vm.posted.collectAsStateWithLifecycle()
-    val hasSession by vm.account.hasSession.collectAsStateWithLifecycle()
+    val comments by vm.comments.collectAsStateWithLifecycle()
+    val sync by vm.sync.collectAsStateWithLifecycle()
+    val loggedIn by vm.account.loggedIn.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -94,47 +109,112 @@ fun MyCommentsScreen(
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        tr(
-                            "Comments published from MauzTube are listed here. Your account's complete comment history is on Google's \"My Activity\" page.",
-                            "Qui trovi i commenti pubblicati da MauzTube. La cronologia completa dei commenti dell'account è nella pagina \"Le mie attività\" di Google.",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (hasSession) {
-                        FilledTonalButton(onClick = onAccountComments, modifier = Modifier.padding(top = 8.dp)) {
-                            Icon(AppIcons.Comment, null)
-                            Text("  " + tr("All your account's comments", "Tutti i commenti dell'account"))
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            // Dietro l'elenco, coperta: la pagina di Google da cui si leggono i commenti.
+            if (loggedIn) {
+                val load = remember { vm.needsUpdate() }
+                if (load) AccountCommentsReader(vm::update)
+            }
+            LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                item(key = "status") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        val status = when {
+                            !loggedIn -> tr("Sign in with Google to also see the comments you wrote outside MauzTube.", "Accedi con Google per vedere anche i commenti scritti fuori da MauzTube.")
+                            sync == CommentsSync.RUNNING -> tr("Updating your account's comments…", "Aggiornamento dei commenti dell'account…")
+                            sync == CommentsSync.FAILED -> tr("Couldn't update your account's comments.", "Impossibile aggiornare i commenti dell'account.")
+                            else -> tr("Comments from your Google account and from MauzTube.", "Commenti del tuo account Google e di MauzTube.")
+                        }
+                        Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (loggedIn && sync == CommentsSync.RUNNING) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                        // Google può chiedere una conferma d'identità: in quel caso si apre la sua pagina.
+                        if (loggedIn && sync == CommentsSync.FAILED) {
+                            FilledTonalButton(onClick = onAccountComments, modifier = Modifier.padding(top = 8.dp)) {
+                                Icon(AppIcons.Comment, null)
+                                Text("  " + tr("Open on Google", "Apri su Google"))
+                            }
                         }
                     }
                 }
-            }
-            val list = posted.orEmpty()
-            if (posted != null && list.isEmpty()) {
-                item { MessageView(tr("You haven't published comments from MauzTube yet.", "Non hai ancora pubblicato commenti da MauzTube."), Modifier.padding(top = 48.dp)) }
-            }
-            items(list, key = { it.id }) { c ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onVideo(c.videoId) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        com.mauztube.ui.components.VideoCover(c.thumbnailUrl, c.videoId, Modifier.fillMaxSize())
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.videoTitle, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(c.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        Text(Format.date(c.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    IconButton(onClick = { vm.delete(c.id) }) { Icon(Icons.Default.Delete, tr("Remove from list", "Rimuovi dall'elenco")) }
+                val list = comments.orEmpty()
+                if (comments != null && list.isEmpty() && !(loggedIn && sync == CommentsSync.RUNNING)) {
+                    item(key = "empty") { MessageView(tr("No comments yet.", "Ancora nessun commento."), Modifier.padding(top = 48.dp)) }
                 }
+                items(list, key = { it.key }) { c -> CommentRow(c, onVideo, onDelete = vm::delete) }
             }
         }
+    }
+}
+
+@Composable
+private fun CommentRow(c: MyComment, onVideo: (String) -> Unit, onDelete: (Long) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = c.videoId.isNotEmpty()) { onVideo(c.videoId) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (c.videoId.isNotEmpty()) {
+            Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                com.mauztube.ui.components.VideoCover(c.thumbnailUrl, c.videoId, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            if (c.videoTitle.isNotBlank()) {
+                Text(c.videoTitle, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(c.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (c.createdAt > 0) {
+                Text(Format.date(c.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        // Solo per le voci presenti unicamente nel registro di MauzTube.
+        c.localId?.let { id ->
+            IconButton(onClick = { onDelete(id) }) { Icon(Icons.Default.Delete, tr("Remove from list", "Rimuovi dall'elenco")) }
+        }
+    }
+}
+
+/**
+ * Legge i commenti dell'account: carica la pagina di Google con la sessione già usata dal login
+ * e la fa scorrere. È una pagina vera ma non visibile né selezionabile; si chiude a lettura finita.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun AccountCommentsReader(update: suspend (read: suspend () -> String?) -> Unit) {
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var done by remember { mutableStateOf(false) }
+    if (done) return
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.blockNetworkImage = true
+                settings.userAgentString = com.mauztube.ui.account.CHROME_UA
+                isFocusable = false
+                isFocusableInTouchMode = false
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                webViewClient = WebViewClient()
+                loadUrl("$ACCOUNT_COMMENTS_URL&hl=en")
+                web = this
+            }
+        },
+        onRelease = { it.destroy() },
+    )
+    val view = web ?: return
+    androidx.compose.runtime.LaunchedEffect(view) {
+        val script = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            view.context.assets.open("account_comments.js").bufferedReader().use { it.readText() }
+        }
+        update {
+            // Lo script gira solo sulla pagina dei commenti, mai su quelle di accesso.
+            if (android.net.Uri.parse(view.url.orEmpty()).host != "myactivity.google.com") null
+            else kotlinx.coroutines.suspendCancellableCoroutine { c ->
+                view.evaluateJavascript(script) { r -> if (c.isActive) c.resumeWith(Result.success(r)) }
+            }
+        }
+        done = true
     }
 }
 

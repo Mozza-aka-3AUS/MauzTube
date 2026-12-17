@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
@@ -298,7 +299,9 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
             // A schermo intero il player usa TUTTO il display (anche la zona del foro della
             // fotocamera): nessun margine della Scaffold esterna.
             CompositionLocalProvider(com.mauztube.ui.components.LocalDockPadding provides dockSpace) {
-            Row(Modifier.padding(contentPadding).fillMaxSize()) {
+            // Margini di sistema già applicati qui: le barre delle pagine interne non li ripetono
+            // (altrimenti sopra al titolo restava uno spazio vuoto alto quanto la barra di stato).
+            Row(Modifier.padding(contentPadding).consumeWindowInsets(contentPadding).fillMaxSize()) {
             if (useRail && topLevel != null && !fullscreen) {
                 // Schermi bassi (telefono in orizzontale): etichetta solo sulla scheda attiva;
                 // in ogni caso la colonna scorre, così nessuna scheda resta irraggiungibile.
@@ -419,11 +422,11 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
                 val onLogin = destination?.hasRoute(LoginRoute::class) == true
                 if (!onLogin) {
                     // Con la tastiera aperta (es. ricerca) il mini player sale sopra la tastiera,
-                    // come su YouTube. La barra di navigazione è già nel margine della Scaffold.
+                    // come su YouTube. La barra di navigazione è già nel margine (o nello spazio della dock).
+                    val ime = androidx.compose.foundation.layout.WindowInsets.ime
                     Column(
                         Modifier.align(Alignment.BottomEnd).windowInsetsPadding(
-                            androidx.compose.foundation.layout.WindowInsets.ime
-                                .exclude(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+                            if (dockShown) ime.exclude(androidx.compose.foundation.layout.WindowInsets.navigationBars) else ime
                         ),
                         horizontalAlignment = Alignment.End,
                     ) {

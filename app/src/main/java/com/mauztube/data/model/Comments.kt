@@ -17,6 +17,10 @@ data class CommentItem(
     val heartedByUploader: Boolean,
     /** Caricamento delle risposte (null se non ce ne sono). */
     val loadReplies: (suspend () -> Paged<CommentItem>)?,
+    /** Scritto dall'account collegato. */
+    val mine: Boolean = false,
+    /** Comando di YouTube per eliminarlo davvero (solo per i propri commenti). */
+    val deleteAction: String? = null,
 )
 
 data class CommentsPage(

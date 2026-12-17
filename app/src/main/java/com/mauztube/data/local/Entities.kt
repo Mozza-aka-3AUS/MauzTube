@@ -158,6 +158,18 @@ data class SearchHistoryEntity(
     val usedAt: Long,
 )
 
+/** Commenti dell'account scritti ovunque, letti dalla pagina "Le mie attività" di Google. */
+@Entity(tableName = "account_comment", indices = [Index("createdAt")])
+data class AccountCommentEntity(
+    /** ID del commento su YouTube, o un'impronta di video + testo + data. */
+    @PrimaryKey val id: String,
+    /** Vuoto se il commento non è a un video (es. a un post). */
+    val videoId: String,
+    val videoTitle: String,
+    val text: String,
+    val createdAt: Long,
+)
+
 /** Commenti pubblicati da MauzTube con l'account, con il video a cui si riferiscono. */
 @Entity(tableName = "my_comment", indices = [Index("createdAt")])
 data class MyCommentEntity(
