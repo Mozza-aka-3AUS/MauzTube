@@ -1,0 +1,1 @@
+Comandi nella notifica e nella schermata di blocco: aggiunti Successivo (coda, poi consigliati) e i salti di 10 secondi indietro e avanti. Precedente e Successivo funzionano anche dalle cuffie e a schermo spento.

@@ -1,0 +1,1 @@
+Notification and lock screen controls: added Next (queue, then suggestions) and 10-second skips back and forward. Previous and Next also work from headphones and with the screen off.
