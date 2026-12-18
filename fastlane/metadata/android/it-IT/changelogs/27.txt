@@ -1,0 +1,1 @@
+I tuoi commenti: non compaiono più i commenti a post, video privati e video eliminati. La barra di navigazione flottante ora mantiene dai bordi una distanza proporzionale allo schermo, come la barra flottante di Instagram.

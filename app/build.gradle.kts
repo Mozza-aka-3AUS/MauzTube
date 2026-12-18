@@ -25,8 +25,8 @@ android {
         applicationId = "com.mauztube"
         minSdk = 24
         targetSdk = 37
-        versionCode = 26
-        versionName = "1.2.5"
+        versionCode = 27
+        versionName = "1.2.6"
         vectorDrawables.useSupportLibrary = true
     }
 

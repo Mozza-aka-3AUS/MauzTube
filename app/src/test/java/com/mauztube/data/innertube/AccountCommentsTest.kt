@@ -58,4 +58,18 @@ class AccountCommentsTest {
         assertNull(list[1].localId)
         assertNotNull(list[2].localId)
     }
+
+    @Test
+    fun postsPrivateAndDeletedVideosExcluded() {
+        val list = mergeComments(
+            emptyList(),
+            listOf(
+                AccountCommentEntity("a", "v1", "Titolo", "visibile", 50),
+                AccountCommentEntity("b", "v2", "", "a un video privato", 40, kind = "private"),
+                AccountCommentEntity("c", "v3", "", "a un video eliminato", 30, kind = "unavailable"),
+                AccountCommentEntity("d", "", "", "a un post", 20, kind = "post", owner = "Canale", link = "https://www.youtube.com/post/x"),
+            ),
+        )
+        assertEquals(listOf("visibile"), list.map { it.text })
+    }
 }

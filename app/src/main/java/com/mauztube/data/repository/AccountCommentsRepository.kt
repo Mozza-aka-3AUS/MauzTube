@@ -49,10 +49,14 @@ data class MyComment(
     val link: String = "",
 )
 
-/** Unisce i due elenchi: un commento inviato da MauzTube e presente anche nell'account vale uno. */
+/**
+ * Unisce i due elenchi: un commento inviato da MauzTube e presente anche nell'account vale uno.
+ * Dell'account restano solo i commenti a video visibili (niente post, video privati o eliminati).
+ */
 fun mergeComments(mine: List<MyCommentEntity>, account: List<AccountCommentEntity>): List<MyComment> {
     fun norm(s: String) = s.replace(Regex("\\s+"), " ").trim().trimEnd('…').removeSuffix("...")
-    val left = account.toMutableList()
+    // Solo commenti a video visibili: esclusi quelli ai post e ai video privati o eliminati.
+    val left = account.filter { it.kind.isEmpty() && it.videoId.isNotEmpty() }.toMutableList()
     val local = mine.map { m ->
         val text = norm(m.text)
         val i = left.indexOfFirst { a ->

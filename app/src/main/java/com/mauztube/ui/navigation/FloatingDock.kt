@@ -48,8 +48,22 @@ data class DockItem(val icon: ImageVector, val label: String)
 /** Misure della dock, condivise con chi deve lasciarle spazio (liste, mini player). */
 object DockMetrics {
     val Height = 64.dp
-    val SideMargin = 16.dp
-    val BottomMargin = 16.dp
+
+    /**
+     * Distanza dai lati, in proporzione allo schermo come nella barra flottante di Instagram:
+     * circa il 5% della larghezza per lato (18 dp su uno schermo da 360 dp, 21 dp su 412 dp).
+     */
+    @androidx.compose.runtime.Composable
+    fun sideMargin(): Dp = (com.mauztube.ui.components.windowSize().widthDp * SIDE_FRACTION).dp
+
+    /**
+     * Distanza dalla barra dei gesti: metà di quella laterale (come su Instagram la pillola sta
+     * appena sopra la barra di sistema), mai meno di 8 dp.
+     */
+    @androidx.compose.runtime.Composable
+    fun bottomMargin(): Dp = maxOf(sideMargin() / 2, 8.dp)
+
+    private const val SIDE_FRACTION = 0.05f
     /** Oltre questa larghezza la dock non si allarga: resta un'isola compatta al centro. */
     val MaxWidth = 440.dp
     val IconSize = 28.dp
@@ -57,7 +71,8 @@ object DockMetrics {
     val IndicatorMaxWidth = 60.dp
 
     /** Spazio occupato dalla dock sopra la barra dei gesti (margine incluso). */
-    val Space: Dp get() = Height + BottomMargin
+    @androidx.compose.runtime.Composable
+    fun space(): Dp = Height + bottomMargin()
 }
 
 /**
@@ -79,7 +94,7 @@ fun FloatingDock(
     Surface(
         modifier = modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(start = DockMetrics.SideMargin, end = DockMetrics.SideMargin, bottom = DockMetrics.BottomMargin)
+            .padding(start = DockMetrics.sideMargin(), end = DockMetrics.sideMargin(), bottom = DockMetrics.bottomMargin())
             .widthIn(max = DockMetrics.MaxWidth)
             .fillMaxWidth()
             .height(DockMetrics.Height),

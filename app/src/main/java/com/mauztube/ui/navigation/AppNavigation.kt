@@ -296,7 +296,7 @@ fun AppNavigation(deepLinks: Flow<DeepLink>) {
             }
             val navBarBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
                 .asPaddingValues().calculateBottomPadding()
-            val dockSpace = if (dockShown) navBarBottom + DockMetrics.Space else 0.dp
+            val dockSpace = if (dockShown) navBarBottom + DockMetrics.space() else 0.dp
             // A schermo intero il player usa TUTTO il display (anche la zona del foro della
             // fotocamera): nessun margine della Scaffold esterna.
             CompositionLocalProvider(com.mauztube.ui.components.LocalDockPadding provides dockSpace) {

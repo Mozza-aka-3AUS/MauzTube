@@ -1,0 +1,1 @@
+Your comments: comments on posts, private videos and deleted videos are no longer listed. The floating navigation dock now keeps a distance from the screen edges proportional to the screen size, like the Instagram floating bar.
