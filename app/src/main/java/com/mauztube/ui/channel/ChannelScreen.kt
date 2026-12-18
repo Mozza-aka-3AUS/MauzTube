@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,6 +236,10 @@ fun ChannelScreen(
                             if (!controller.state.value.loading) keepFocus[0] = false
                         }
                         ChannelTabs(tabs, tab, focus, ::open)
+                    }
+                    // Tra le schede e la prima copertina lo stesso spazio dei lati dello schermo.
+                    item(key = "tabs-gap") {
+                        androidx.compose.foundation.layout.Spacer(Modifier.height(com.mauztube.ui.components.thumbGapExtra()))
                     }
                 }
             },

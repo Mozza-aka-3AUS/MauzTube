@@ -72,7 +72,12 @@ class NewPipeDownloader @Inject constructor(
     }
 
     private fun executeOnce(request: Request): Response {
-        val body = request.dataToSend()?.toRequestBody()
+        // Ricerca con ordinamento o filtri: il parametro di NewPipe si sostituisce (vedi SearchParamsOverride).
+        val data = request.dataToSend()?.let { sent ->
+            if ("/youtubei/v1/search" !in request.url()) sent
+            else com.mauztube.data.repository.SearchParamsOverride.rewrite(sent.toString(Charsets.UTF_8))?.toByteArray(Charsets.UTF_8) ?: sent
+        }
+        val body = data?.toRequestBody()
         val builder = Builder()
             .url(request.url())
             .method(request.httpMethod(), body)

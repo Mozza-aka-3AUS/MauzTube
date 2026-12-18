@@ -111,8 +111,12 @@ class YouTubeRepository @Inject constructor(
         PLAYLISTS(YoutubeSearchQueryHandlerFactory.PLAYLISTS),
     }
 
-    suspend fun search(query: String, filter: SearchFilter = SearchFilter.ALL): Paged<ContentItem> = io {
-        val handler = service.searchQHFactory.fromQuery(query, listOf(filter.id), "")
+    suspend fun search(query: String, filter: SearchFilter = SearchFilter.ALL, options: SearchOptions = SearchOptions()): Paged<ContentItem> = io {
+        // Con ordinamento o filtri il parametro completo (categoria inclusa) sostituisce quello di
+        // NewPipe; si chiede la categoria "tutti" perché NewPipe non scarti nulla dei risultati.
+        val custom = !options.isDefault
+        SearchParamsOverride.set(query, if (custom) options.params(filter) else null)
+        val handler = service.searchQHFactory.fromQuery(query, listOf(if (custom) SearchFilter.ALL.id else filter.id), "")
         val info = SearchInfo.getInfo(service, handler)
         Paged(ContentMapper.map(info.relatedItems, aggressive()), nextLoader(info.nextPage) { page ->
             SearchInfo.getMoreItems(service, handler, page)

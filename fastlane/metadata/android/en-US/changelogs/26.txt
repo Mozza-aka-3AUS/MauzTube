@@ -1,0 +1,1 @@
+Search: new Filters button next to the categories, to sort results (relevance, upload date, view count) and filter videos by upload date, duration and features (Live, 4K, HD, subtitles, Creative Commons, 360°, HDR). Rounded thumbnails now keep the same gap from the top bar as from the screen sides, also on channel pages and in History.

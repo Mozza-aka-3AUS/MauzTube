@@ -5,6 +5,8 @@ import com.mauztube.util.tr
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.setValue
@@ -78,6 +81,10 @@ class SearchViewModel @Inject constructor(
 
     val query: StateFlow<String> = savedState.getStateFlow("query", "")
     val filter: StateFlow<SearchFilter> = savedState.getStateFlow("filter", SearchFilter.ALL)
+    /** Ordinamento e filtri (salvati in forma compatta: sopravvivono alla rotazione). */
+    val options: StateFlow<com.mauztube.data.repository.SearchOptions> = savedState.getStateFlow("options", "")
+        .map(com.mauztube.data.repository.SearchOptions::decode)
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.mauztube.data.repository.SearchOptions.decode(savedState["options"]))
     private val _controller = MutableStateFlow<PagedListController<ContentItem>?>(null)
     val controller: StateFlow<PagedListController<ContentItem>?> = _controller
 
@@ -93,12 +100,19 @@ class SearchViewModel @Inject constructor(
         search()
     }
 
+    fun setOptions(o: com.mauztube.data.repository.SearchOptions) {
+        if (o == options.value) return
+        savedState["options"] = o.encode()
+        search()
+    }
+
     fun search() {
         val q = query.value.trim()
         if (q.isEmpty()) return
         viewModelScope.launch(com.mauztube.util.SafeHandler) { history.record(q) }
         val f = filter.value
-        _controller.value = PagedListController(viewModelScope) { repo.search(q, f) }.also { it.refresh() }
+        val o = com.mauztube.data.repository.SearchOptions.decode(savedState.get<String>("options"))
+        _controller.value = PagedListController(viewModelScope) { repo.search(q, f, o) }.also { it.refresh() }
     }
 }
 
@@ -180,10 +194,22 @@ fun SearchScreen(
             if (c == null || shown.isNotEmpty()) return@Column
         }
         val filter by vm.filter.collectAsStateWithLifecycle()
+        val options by vm.options.collectAsStateWithLifecycle()
+        var optionsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Ordina e filtra: primo della fila, così resta visibile anche sui telefoni stretti.
+            val active = options.activeCount(filter)
+            androidx.compose.material3.FilterChip(
+                selected = active > 0,
+                onClick = { focusManager.clearFocus(); optionsOpen = true },
+                leadingIcon = { Icon(com.mauztube.ui.theme.AppIcons.Tune, null, Modifier.size(18.dp)) },
+                label = { Text(if (active > 0) tr("Filters · $active", "Filtri · $active") else tr("Filters", "Filtri")) },
+            )
+            androidx.compose.material3.VerticalDivider(Modifier.padding(vertical = 4.dp).height(24.dp))
             SearchFilter.entries.forEach { f ->
                 androidx.compose.material3.FilterChip(
                     selected = f == filter,
@@ -200,6 +226,14 @@ fun SearchScreen(
                     },
                 )
             }
+        }
+        if (optionsOpen) {
+            SearchOptionsSheet(
+                initial = options,
+                filter = filter,
+                onApply = { vm.setOptions(it) },
+                onDismiss = { optionsOpen = false },
+            )
         }
         // Ogni ricerca riparte dalla cima.
         androidx.compose.runtime.key(c) {

@@ -98,10 +98,13 @@ fun HistoryScreen(
             modifier = modifier.fillMaxSize(),
         ) {
             if (state.items.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
+                // Copertine arrotondate e staccate dalla barra anche scorrendo, come nella Home.
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                com.mauztube.ui.components.RoundThumbsUnderBar(listState) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
                     item { MyCommentsCard(onMyComments) }
                     item { AssistChip(onClick = {}, label = { Text(tr("Google account history", "Cronologia dell'account Google")) }, modifier = Modifier.padding(horizontal = 12.dp)) }
-                    items(state.items, key = { it.id }) { v ->
+                    items(state.items, key = { it.url }) { v ->
                         val p = progress[v.id]
                         VideoCard(
                             v,
@@ -113,6 +116,7 @@ fun HistoryScreen(
                     if (state.canLoadMore) item {
                         androidx.compose.runtime.LaunchedEffect(state.items.size) { vm.accountHistory.loadMore() }
                     }
+                }
                 }
             } else {
                 ContentList(
@@ -146,8 +150,15 @@ fun HistoryScreen(
                 Text(com.mauztube.util.Format.videos(list.size.toLong()), style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = { confirmClear = true }) { Text(tr("Clear all", "Cancella tutto")) }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = com.mauztube.ui.components.dockAwareBottom())) {
-                items(list, key = { it.videoId }) { entry ->
+            // Sopra la lista c'è la riga "N video": la prima copertina parte alla stessa distanza dei lati.
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            com.mauztube.ui.components.RoundThumbsUnderBar(listState) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = com.mauztube.ui.components.thumbGapExtra(), bottom = com.mauztube.ui.components.dockAwareBottom()),
+            ) {
+                // Chiave = indirizzo del video: serve all'arrotondamento delle copertine.
+                items(list, key = { it.toVideoItem().url }) { entry ->
                     VideoCard(
                         video = entry.toVideoItem(),
                         onClick = { VideoPreviews.put(entry.toVideoItem()); onVideo(entry.videoId) },
@@ -158,6 +169,7 @@ fun HistoryScreen(
                         TextButton(onClick = { vm.remove(entry.videoId) }) { Text(tr("Remove from history", "Rimuovi dalla cronologia")) }
                     }
                 }
+            }
             }
         }
     }

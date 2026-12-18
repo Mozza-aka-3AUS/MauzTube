@@ -86,6 +86,29 @@ private val LocalRoundUnderBar = androidx.compose.runtime.staticCompositionLocal
 /** Chiave della riga che resta fissata in cima a una lista (stickyHeader). */
 const val PINNED_ROW_KEY = "pinned-row"
 
+/**
+ * Spazio tra la barra in alto (o la riga fissata) e il bordo arrotondato delle copertine: uguale
+ * al margine laterale delle schede, sia da fermi sia durante lo scorrimento.
+ */
+@Composable
+fun thumbGapUnderBar(): androidx.compose.ui.unit.Dp = if (windowSize().widthDp >= 600f) 16.dp else 12.dp
+
+/**
+ * Spazio da aggiungere sotto la barra (o sotto la riga fissata) perché la prima copertina parta
+ * già alla distanza [thumbGapUnderBar]: le schede hanno solo [CardVerticalPadding] sopra.
+ */
+@Composable
+fun thumbGapExtra(): androidx.compose.ui.unit.Dp = thumbGapUnderBar() - CardVerticalPadding
+
+/**
+ * Le copertine delle schede in [content], scorrendo sotto la barra in alto, restano arrotondate e
+ * staccate dalla barra. Le voci della lista devono avere come chiave l'indirizzo del video.
+ */
+@Composable
+fun RoundThumbsUnderBar(listState: LazyListState, content: @Composable () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalRoundUnderBar provides listState, content = content)
+}
+
 /** Rettangolo arrotondato a cui la barra ha già coperto i primi [covered] pixel. */
 private data class CoveredThumbShape(val covered: Float) : androidx.compose.ui.graphics.Shape {
     override fun createOutline(
@@ -107,6 +130,7 @@ private data class CoveredThumbShape(val covered: Float) : androidx.compose.ui.g
 @Composable
 private fun Modifier.clipThumb(key: Any): Modifier {
     val list = LocalRoundUnderBar.current ?: return clip(ThumbShape)
+    val gap = thumbGapUnderBar()
     val hidden = remember(list, key) {
         androidx.compose.runtime.derivedStateOf {
             val info = list.layoutInfo
@@ -114,11 +138,15 @@ private fun Modifier.clipThumb(key: Any): Modifier {
             // Una riga fissata in cima (le schede del canale) copre la lista come la barra.
             val pinned = info.visibleItemsInfo.firstOrNull { it.key == PINNED_ROW_KEY }
             val edge = maxOf(info.viewportStartOffset, pinned?.let { it.offset + it.size } ?: Int.MIN_VALUE)
-            if (item == null) 0 else (edge - item.offset).coerceAtLeast(0)
+            // Anche negativo: la copertina va ritagliata già quando entra nello spazio sotto la barra.
+            if (item == null) Int.MIN_VALUE else edge - item.offset
         }
     }
     return graphicsLayer {
-        shape = CoveredThumbShape((hidden.value - CardVerticalPadding.toPx()).coerceAtLeast(0f))
+        val h = hidden.value
+        // Il bordo arrotondato resta a [gap] dalla barra: la copertina inizia dopo il margine
+        // superiore della scheda, quindi si taglia a (barra + gap) − (inizio scheda + margine).
+        shape = CoveredThumbShape(if (h == Int.MIN_VALUE) 0f else (h - CardVerticalPadding.toPx() + gap.toPx()).coerceAtLeast(0f))
         clip = true
     }
 }
@@ -564,7 +592,9 @@ fun ContentList(
     // I risultati compaiono in dissolvenza al posto dello scheletro di caricamento.
     // Passando sotto la barra in alto le copertine restano con gli angoli arrotondati.
     androidx.compose.runtime.CompositionLocalProvider(LocalRoundUnderBar provides listState) {
-    LazyColumn(modifier.fillMaxSize().appearIn(), state = listState, contentPadding = PaddingValues(bottom = dockAwareBottom(16.dp))) {
+    // Senza intestazione la prima copertina sta subito sotto la barra: parte già alla distanza giusta.
+    val top = if (header == null) thumbGapExtra() else 0.dp
+    LazyColumn(modifier.fillMaxSize().appearIn(), state = listState, contentPadding = PaddingValues(top = top, bottom = dockAwareBottom(16.dp))) {
         header?.invoke(this)
         items(state.items, key = { it.url }, contentType = { when (it) { is VideoItem -> 0; is ChannelItem -> 1; is PlaylistItem -> 2 } }) { item ->
             when (item) {

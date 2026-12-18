@@ -1,0 +1,1 @@
+Ricerca: nuovo pulsante Filtri accanto alle categorie, per ordinare i risultati (pertinenza, data di caricamento, visualizzazioni) e filtrare i video per data, durata e caratteristiche (Live, 4K, HD, sottotitoli, Creative Commons, 360°, HDR). Le copertine arrotondate mantengono dalla barra in alto lo stesso spazio dei lati dello schermo, anche nei canali e in Cronologia.
